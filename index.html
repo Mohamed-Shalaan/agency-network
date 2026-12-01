@@ -82,6 +82,9 @@
     ::-webkit-scrollbar-track { background: #f1f5f9; }
     ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 3px; }
     ::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+    .hull-rearrange-btn { cursor: pointer; pointer-events: all; }
+    .hull-rearrange-btn:hover rect { filter: brightness(0.92); }
+    .multi-selected-ring { stroke: #f59e0b !important; stroke-width: 3.5px !important; stroke-dasharray: 4,2; }
     input[type="range"] { accent-color: #d97706; }
     input[type="color"] {
       -webkit-appearance: none;
@@ -253,6 +256,16 @@
 
       <!-- Dynamic Floating Bottom-Left Legend -->
       <div id="floating-legend" class="absolute bottom-3 left-3 bg-white/95 backdrop-blur border border-slate-200 rounded-xl p-2.5 shadow-sm text-[11px] pointer-events-auto max-w-[335px]"></div>
+
+      <!-- Floating Multi-Select Action Bar (shown when 2+ nodes/bubbles are selected) -->
+      <div id="multi-select-bar" class="hidden fixed bottom-16 left-1/2 -translate-x-1/2 z-40 bg-slate-900/95 text-white rounded-xl px-3.5 py-2 shadow-xl border border-slate-700 flex items-center gap-2.5 text-xs">
+        <span class="font-bold text-amber-300"><span id="multi-select-count">0</span> selected</span>
+        <span class="text-slate-600">|</span>
+        <span class="text-[11px] text-slate-300">Drag any selected item to move group</span>
+        <button type="button" onclick="copySelectedIds()" class="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-white text-[11px] font-semibold border border-slate-600">Copy IDs</button>
+        <button type="button" onclick="unpinSelectedNodes()" class="px-2 py-1 rounded bg-sky-600 hover:bg-sky-500 text-white text-[11px] font-semibold">Unpin Group</button>
+        <button type="button" onclick="clearMultiSelect()" class="px-2 py-1 rounded bg-rose-600/90 hover:bg-rose-600 text-white text-[11px] font-semibold">Clear</button>
+      </div>
 
       <!-- Floating Bottom-Right View Controls -->
       <div class="absolute bottom-3 right-3 flex flex-col gap-1.5 z-10">
@@ -465,6 +478,7 @@ const state = {
   removedEdges: new Set(),
   pinnedPositions: {},
   customAnchors: {},
+  multiSelectedUids: new Set(),
   selected: null,
   rosterSearch: '',
   rosterRankFilter: 'ALL',
@@ -757,6 +771,134 @@ function getClusterAnchors(width, height) {
   return { ...defaults, ...state.customAnchors };
 }
 
+function updateMultiSelectBar() {
+  const bar = document.getElementById('multi-select-bar');
+  const cntEl = document.getElementById('multi-select-count');
+  if (!bar || !cntEl) return;
+  if (state.multiSelectedUids.size >= 2) {
+    cntEl.textContent = state.multiSelectedUids.size;
+    bar.classList.remove('hidden');
+  } else {
+    bar.classList.add('hidden');
+  }
+}
+
+function syncMultiSelectVisuals() {
+  if (!nodeMergeRef) return;
+  nodeMergeRef.select('circle.main-circle')
+    .classed('multi-selected-ring', d => state.multiSelectedUids.has(d.uid));
+  updateMultiSelectBar();
+}
+
+window.clearMultiSelect = () => {
+  state.multiSelectedUids.clear();
+  syncMultiSelectVisuals();
+};
+
+window.copySelectedIds = () => {
+  const ids = [...currentAgencyNodes, ...currentSupporterNodes]
+    .filter(n => state.multiSelectedUids.has(n.uid))
+    .map(n => n.id);
+  if (ids.length) copyValue(ids.join(', '));
+};
+
+window.unpinSelectedNodes = () => {
+  for (const uid of state.multiSelectedUids) {
+    delete state.pinnedPositions[uid];
+  }
+  saveStorage(KEYS.PINS, state.pinnedPositions);
+  renderGraph(false);
+};
+
+// AI smart re-arrangement for a single rank hull:
+// 1. Clears manual pins and custom anchor for this hull
+// 2. Arranges agencies cleanly by revenue/size
+// 3. Groups External supporters (largest -> smallest clockwise), leaves a clear gap,
+//    groups Internal Anchor supporters (largest -> smallest clockwise), leaves a gap,
+//    then places AGM (Owner) node(s) after them, pushing bridges slightly outward
+window.smartRearrangeHull = (rank) => {
+  const wrap = document.getElementById('canvas-wrap');
+  const width = wrap.clientWidth || 960;
+  const height = wrap.clientHeight || 680;
+
+  delete state.customAnchors[rank];
+  const agsInRank = currentAgencyNodes.filter(a => a.rank === rank);
+  if (!agsInRank.length) return;
+
+  const agIdSet = new Set(agsInRank.map(a => a.id));
+  const suppsInRank = currentSupporterNodes.filter(s =>
+    s.edges.length > 0 && s.edges.every(e => agIdSet.has(e.targetId))
+  );
+
+  for (const n of [...agsInRank, ...suppsInRank]) {
+    delete state.pinnedPositions[n.uid];
+    n.fx = null;
+    n.fy = null;
+    n.isPinned = false;
+  }
+  saveStorage(KEYS.PINS, state.pinnedPositions);
+
+  const anchors = getClusterAnchors(width, height);
+  const baseAnc = anchors[rank] || { x: width / 2, y: height / 2 };
+
+  // Sort agencies largest-first and distribute cleanly around the hull sub-center
+  agsInRank.sort((a, b) => b.value - a.value);
+  agsInRank.forEach((ag, idx) => {
+    if (agsInRank.length === 1) {
+      ag.x = baseAnc.x;
+      ag.y = baseAnc.y;
+    } else {
+      const subR = Math.min(130, 48 + agsInRank.length * 11);
+      const ang = (2 * Math.PI * idx) / agsInRank.length - Math.PI / 2;
+      ag.x = baseAnc.x + Math.cos(ang) * subR;
+      ag.y = baseAnc.y + Math.sin(ang) * subR;
+    }
+  });
+
+  // For each agency, place supporters clockwise from largest to smallest:
+  // External group -> spacing gap -> Internal Anchor group -> spacing gap -> AGM
+  const placedUids = new Set();
+  for (const ag of agsInRank) {
+    const attached = suppsInRank.filter(s => !placedUids.has(s.uid) && s.edges.some(e => e.targetId === ag.id));
+    const extList = attached.filter(s => classifyRelation(s, ag) === 'external').sort((a, b) => b.value - a.value);
+    const intList = attached.filter(s => classifyRelation(s, ag) === 'anchor').sort((a, b) => b.value - a.value);
+    const agmList = attached.filter(s => classifyRelation(s, ag) === 'owner').sort((a, b) => b.value - a.value);
+
+    let curAng = -Math.PI * 0.85;
+    const step = 0.25;
+    const gap = 0.46;
+
+    const layoutGroup = (list, baseDist) => {
+      list.forEach((s, i) => {
+        const ang = curAng + i * step;
+        const bridgeBoost = s.isBridge ? 22 : 0;
+        const rDist = ag.r + s.r + baseDist + bridgeBoost;
+        s.x = ag.x + Math.cos(ang) * rDist;
+        s.y = ag.y + Math.sin(ang) * rDist;
+        placedUids.add(s.uid);
+      });
+      if (list.length > 0) curAng += list.length * step + gap;
+    };
+
+    layoutGroup(extList, 56);
+    layoutGroup(intList, 62);
+    layoutGroup(agmList, 70);
+  }
+
+  // Run a short collision-clearance pass so bubbles & labels have clean spacing
+  const hullNodes = [...agsInRank, ...suppsInRank];
+  const sim = d3.forceSimulation(hullNodes)
+    .force('collide', d3.forceCollide().radius(d => d.r + (d.nodeType === 'agency' ? 24 : 14)).iterations(4))
+    .force('x', d3.forceX(d => d.x).strength(0.35))
+    .force('y', d3.forceY(d => d.y).strength(0.35))
+    .stop();
+
+  for (let i = 0; i < 60; i++) sim.tick();
+
+  updatePositionsAndHulls();
+  if (simulation) simulation.alpha(0.18).restart();
+};
+
 function renderGraph(fitAfter = false) {
   const wrap = document.getElementById('canvas-wrap');
   const width = wrap.clientWidth || 960;
@@ -875,7 +1017,16 @@ function renderGraph(fitAfter = false) {
 
   const nodeEnter = nodeSel.enter().append('g')
     .attr('class', 'node-group')
-    .on('click', (ev, d) => { ev.stopPropagation(); selectItem({ type: d.nodeType, id: d.id }); })
+    .on('click', (ev, d) => {
+      ev.stopPropagation();
+      if (ev.ctrlKey || ev.metaKey) {
+        if (state.multiSelectedUids.has(d.uid)) state.multiSelectedUids.delete(d.uid);
+        else state.multiSelectedUids.add(d.uid);
+        syncMultiSelectVisuals();
+        return;
+      }
+      selectItem({ type: d.nodeType, id: d.id });
+    })
     .on('contextmenu', (ev, d) => {
       ev.preventDefault();
       ev.stopPropagation();
@@ -897,16 +1048,40 @@ function renderGraph(fitAfter = false) {
     .call(d3.drag()
       .on('start', (ev, d) => {
         ev.sourceEvent.stopPropagation();
-        if (!ev.active && simulation) simulation.alphaTarget(0.15).restart();
+        if (simulation) simulation.stop();
+        const groupMove = state.multiSelectedUids.size >= 2 && state.multiSelectedUids.has(d.uid);
+        d._groupDragActive = groupMove;
+        d._lastX = ev.x;
+        d._lastY = ev.y;
         d.fx = d.x; d.fy = d.y;
       })
       .on('drag', (ev, d) => {
-        d.fx = d.x = ev.x;
-        d.fy = d.y = ev.y;
+        if (d._groupDragActive) {
+          const dx = ev.x - (d._lastX ?? ev.x);
+          const dy = ev.y - (d._lastY ?? ev.y);
+          d._lastX = ev.x;
+          d._lastY = ev.y;
+          const allMap = new Map([...currentAgencyNodes, ...currentSupporterNodes].map(n => [n.uid, n]));
+          for (const uid of state.multiSelectedUids) {
+            const m = allMap.get(uid);
+            if (!m) continue;
+            m.x += dx;
+            m.y += dy;
+            m.fx = m.x;
+            m.fy = m.y;
+            m.isPinned = true;
+            state.pinnedPositions[m.uid] = { x: m.x, y: m.y };
+          }
+          gNodes.selectAll('g.node-group').filter(nd => state.multiSelectedUids.has(nd.uid))
+            .select('circle.pin-indicator').attr('opacity', 1);
+        } else {
+          d.fx = d.x = ev.x;
+          d.fy = d.y = ev.y;
+        }
         updatePositionsAndHulls();
       })
       .on('end', (ev, d) => {
-        if (!ev.active && simulation) simulation.alphaTarget(0);
+        d._groupDragActive = false;
         d.fx = d.x; d.fy = d.y; d.isPinned = true;
         state.pinnedPositions[d.uid] = { x: d.x, y: d.y };
         saveStorage(KEYS.PINS, state.pinnedPositions);
@@ -954,8 +1129,16 @@ function renderGraph(fitAfter = false) {
   nodeMergeRef.select('circle.main-circle')
     .attr('r', d => d.r)
     .attr('fill', d => d.nodeType === 'agency' ? getRankColor(d.rank) : d.fillColor)
-    .attr('stroke', d => (state.selected?.type === d.nodeType && state.selected.id === d.id) ? '#0f172a' : '#ffffff')
-    .attr('stroke-width', d => (state.selected?.type === d.nodeType && state.selected.id === d.id) ? 3.2 : (d.nodeType === 'agency' ? 2.5 : 1.6));
+    .classed('multi-selected-ring', d => state.multiSelectedUids.has(d.uid))
+    .attr('stroke', d => {
+      if (state.multiSelectedUids.has(d.uid)) return '#f59e0b';
+      return (state.selected?.type === d.nodeType && state.selected.id === d.id) ? '#0f172a' : '#ffffff';
+    })
+    .attr('stroke-width', d => {
+      if (state.multiSelectedUids.has(d.uid)) return 3.5;
+      return (state.selected?.type === d.nodeType && state.selected.id === d.id) ? 3.2 : (d.nodeType === 'agency' ? 2.5 : 1.6);
+    });
+  updateMultiSelectBar();
 
   nodeMergeRef.select('circle.pin-indicator')
     .attr('cx', d => d.r * 0.72)
@@ -1115,6 +1298,29 @@ function drawRankHulls() {
   hullEnter.append('rect').attr('class', 'hull-pill').attr('rx', 9).attr('ry', 9).attr('height', 19);
   hullEnter.append('text').attr('class', 'hull-label').attr('text-anchor', 'middle').attr('font-size', '10.5px').attr('font-weight', '800').attr('letter-spacing', '0.05em').attr('fill', '#ffffff').attr('pointer-events', 'none');
 
+  const autoBtn = hullEnter.append('g')
+    .attr('class', 'hull-rearrange-btn')
+    .on('mousedown', ev => ev.stopPropagation())
+    .on('click', (ev, d) => {
+      ev.stopPropagation();
+      smartRearrangeHull(d.rank);
+    });
+  autoBtn.append('rect')
+    .attr('class', 'hull-auto-bg')
+    .attr('rx', 8).attr('ry', 8)
+    .attr('height', 19).attr('width', 52)
+    .attr('fill', '#0f172a')
+    .attr('stroke', '#ffffff')
+    .attr('stroke-width', 1);
+  autoBtn.append('text')
+    .attr('class', 'hull-auto-text mono')
+    .attr('text-anchor', 'middle')
+    .attr('font-size', '9.5px')
+    .attr('font-weight', '700')
+    .attr('fill', '#fbbf24')
+    .attr('pointer-events', 'none')
+    .text('↻ Auto');
+
   const hullMerge = hullEnter.merge(hullSel).attr('data-rank', d => d.rank);
 
   hullMerge.select('path.hull-path')
@@ -1125,15 +1331,23 @@ function drawRankHulls() {
     .attr('stroke-dasharray', '6,4');
 
   hullMerge.select('text.hull-label')
-    .attr('x', d => d.labelX)
+    .attr('x', d => d.labelX - 28)
     .attr('y', d => d.labelY)
     .text(d => `✥ ${(RANK_LABELS[d.rank] || d.rank).toUpperCase()} (${d.count})`);
 
   hullMerge.select('rect.hull-pill')
-    .attr('x', d => d.labelX - 58)
+    .attr('x', d => d.labelX - 86)
     .attr('y', d => d.labelY - 13.5)
     .attr('width', 116)
     .attr('fill', d => getRankColor(d.rank));
+
+  hullMerge.select('g.hull-rearrange-btn rect.hull-auto-bg')
+    .attr('x', d => d.labelX + 34)
+    .attr('y', d => d.labelY - 13.5);
+
+  hullMerge.select('g.hull-rearrange-btn text.hull-auto-text')
+    .attr('x', d => d.labelX + 60)
+    .attr('y', d => d.labelY - 0.5);
 }
 
 function fitViewToContent(nodes) {
@@ -2231,6 +2445,12 @@ document.getElementById('btn-factory-reset').onclick = () => {
   refreshUI(true);
 };
 
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && state.multiSelectedUids.size > 0) {
+    clearMultiSelect();
+  }
+});
+
 // Boot
 initStorage();
 refreshUI(true);
@@ -2239,4 +2459,4 @@ if (autoCfg.autoSync && (autoCfg.agUrl || autoCfg.giftUrl || autoCfg.appScriptUr
 </script>
 </body>
 </html>
-Analyzing
+Processed and analyzed in code
