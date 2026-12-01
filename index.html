@@ -117,7 +117,7 @@
         <div>
           <div class="flex items-center gap-2">
             <h1 class="text-sm font-bold text-slate-900 tracking-tight">Agency Gifting &amp; Supporter Network</h1>
-            <span id="sync-status-badge" class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 border border-slate-200">Embedded Snapshot</span>
+            <span id="sync-status-badge" class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 border border-slate-200">v9 · Embedded Snapshot</span>
           </div>
           <p class="text-[11px] text-slate-500">
             Loaded: <span id="stat-agencies" class="font-semibold text-slate-800">1/35</span> Agencies &bull;
@@ -263,6 +263,7 @@
         <span class="text-slate-600">|</span>
         <span class="text-[11px] text-slate-300">Drag any selected item to move group</span>
         <button type="button" onclick="copySelectedIds()" class="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-white text-[11px] font-semibold border border-slate-600">Copy IDs</button>
+        <button type="button" onclick="selectHullMembersOfSelected()" class="px-2 py-1 rounded bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-semibold">Expand to Hull</button>
         <button type="button" onclick="unpinSelectedNodes()" class="px-2 py-1 rounded bg-sky-600 hover:bg-sky-500 text-white text-[11px] font-semibold">Unpin Group</button>
         <button type="button" onclick="clearMultiSelect()" class="px-2 py-1 rounded bg-rose-600/90 hover:bg-rose-600 text-white text-[11px] font-semibold">Clear</button>
       </div>
@@ -456,10 +457,10 @@ const DEFAULT_COLORS = {
 
 const BRIDGE_STEPS = [0, 500, 1000, 2500, 5000, 10000, 50000];
 const KEYS = {
-  DATA: 'agency_net_repo_v8',
-  SYNC: 'agency_net_sync_v8',
-  PINS: 'agency_net_pins_v8',
-  COLORS: 'agency_net_colors_v8'
+  DATA: 'agency_net_repo_v9',
+  SYNC: 'agency_net_sync_v9',
+  PINS: 'agency_net_pins_v9',
+  COLORS: 'agency_net_colors_v9'
 };
 
 const state = {
@@ -800,6 +801,30 @@ window.copySelectedIds = () => {
     .filter(n => state.multiSelectedUids.has(n.uid))
     .map(n => n.id);
   if (ids.length) copyValue(ids.join(', '));
+};
+
+window.selectHullMembersOfSelected = () => {
+  const ranksToInclude = new Set();
+  for (const n of [...currentAgencyNodes, ...currentSupporterNodes]) {
+    if (!state.multiSelectedUids.has(n.uid)) continue;
+    if (n.nodeType === 'agency') ranksToInclude.add(n.rank);
+    else {
+      n.edges.forEach(e => {
+        const ag = currentAgencyNodes.find(a => a.id === e.targetId);
+        if (ag) ranksToInclude.add(ag.rank);
+      });
+    }
+  }
+  for (const ag of currentAgencyNodes) {
+    if (ranksToInclude.has(ag.rank)) state.multiSelectedUids.add(ag.uid);
+  }
+  const agIds = new Set(currentAgencyNodes.filter(a => ranksToInclude.has(a.rank)).map(a => a.id));
+  for (const s of currentSupporterNodes) {
+    if (s.edges.length > 0 && s.edges.every(e => agIds.has(e.targetId))) {
+      state.multiSelectedUids.add(s.uid);
+    }
+  }
+  syncMultiSelectVisuals();
 };
 
 window.unpinSelectedNodes = () => {
@@ -2459,4 +2484,4 @@ if (autoCfg.autoSync && (autoCfg.agUrl || autoCfg.giftUrl || autoCfg.appScriptUr
 </script>
 </body>
 </html>
-Processed and analyzed in code
+Analyzing
