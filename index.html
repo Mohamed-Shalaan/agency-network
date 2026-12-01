@@ -280,6 +280,7 @@
             <div class="font-bold text-amber-900 text-xs">Quick Controls</div>
             <ul class="list-disc pl-4 space-y-1 text-[11px] text-slate-600">
               <li><strong>Copy / Edit Any ID:</strong> Click any bubble or line to edit its IDs, source agency, owner ID, or coin values—or <strong>Right-Click</strong> any bubble to copy its ID directly.</li>
+              <li><strong>Default Hull Order:</strong> Clockwise from biggest to smallest—<strong>External</strong> group, gap, <strong>Internal Anchor</strong> group, gap, then <strong>AGM</strong>.</li>
               <li><strong>Move Whole Hull:</strong> Drag any shaded Rank area or its top pill badge to move the entire cluster together.</li>
               <li><strong>Pin / Release Node:</strong> Drag any bubble to pin it in place; double-click to release.</li>
             </ul>
@@ -772,36 +773,79 @@ function renderGraph(fitAfter = false) {
   document.getElementById('stat-bridges').textContent = supporterNodes.filter(s => s.isBridge).length.toLocaleString();
   document.getElementById('stat-coins').textContent = fmtCoins(agencyNodes.reduce((s, a) => s + a.value, 0));
 
-  const allNodes = [...agencyNodes, ...supporterNodes];
-  for (const n of allNodes) {
-    const pin = state.pinnedPositions[n.uid];
-    if (pin) {
-      n.x = n.fx = pin.x;
-      n.y = n.fy = pin.y;
-      n.isPinned = true;
-    } else if (prevNodeCoords.has(n.uid)) {
-      const p = prevNodeCoords.get(n.uid);
-      n.x = p.x; n.y = p.y; n.isPinned = false;
-    } else if (n.nodeType === 'agency') {
-      const anc = anchors[n.rank] || { x: width / 2, y: height / 2 };
-      n.x = anc.x + (Math.random() - 0.5) * 65;
-      n.y = anc.y + (Math.random() - 0.5) * 65;
-      n.isPinned = false;
-    } else {
-      const tid = n.edges[0]?.targetId;
-      const base = (tid && (state.pinnedPositions[`A_${tid}`] || prevNodeCoords.get(`A_${tid}`))) || anchors[agencyNodes.find(a => a.id === tid)?.rank] || { x: width / 2, y: height / 2 };
-      n.x = base.x + (Math.random() - 0.5) * 90;
-      n.y = base.y + (Math.random() - 0.5) * 90;
-      n.isPinned = false;
-    }
-  }
-
   const maxAgVal = d3.max(state.data.agencies, a => state.agencySizeMode === 'roster' ? (a.incomeYest || a[state.metric] || 1) : (a[state.metric] || 1)) || 1;
   const rAgency = d3.scaleSqrt().domain([0, maxAgVal]).range([36, 68]);
   const rSupporter = d3.scaleSqrt().domain([0, d3.max(supporterNodes, s => s.value) || 1]).range([13, 27]);
   const wLink = d3.scaleSqrt().domain([0, d3.max(links, l => l.weight) || 1]).range([1.3, 8.5]);
 
+  const allNodes = [...agencyNodes, ...supporterNodes];
   allNodes.forEach(n => { n.r = n.nodeType === 'agency' ? rAgency(n.value) : rSupporter(n.value); });
+
+  // Compute structured default positions inside each Rank Hull:
+  // Clockwise starting from top (-PI/2):
+  //   [External supporters: biggest -> smallest, tightly grouped]
+  //   -- spacing gap --
+  //   [Internal anchors: biggest -> smallest, tightly grouped]
+  //   -- spacing gap --
+  //   [AGM / Owner node(s) placed after internal anchors]
+  const agNodeById = new Map(agencyNodes.map(a => [a.id, a]));
+  const slotTargets = new Map();
+
+  for (const ag of agencyNodes) {
+    const anc = anchors[ag.rank] || { x: width / 2, y: height / 2 };
+    slotTargets.set(ag.uid, { x: anc.x, y: anc.y });
+
+    const attachedSupps = supporterNodes.filter(s => s.edges.some(e => e.targetId === ag.id));
+    const extList = attachedSupps
+      .filter(s => classifyRelation(s, ag) === 'external')
+      .sort((a, b) => b.value - a.value);
+    const intList = attachedSupps
+      .filter(s => classifyRelation(s, ag) === 'anchor')
+      .sort((a, b) => b.value - a.value);
+    const agmList = attachedSupps
+      .filter(s => classifyRelation(s, ag) === 'owner')
+      .sort((a, b) => b.value - a.value);
+
+    // Assign compact angular slices clockwise starting from -PI/2 (12 o'clock)
+    let curAngle = -Math.PI * 0.85;
+    const tightStep = 0.24;
+    const sectionGap = 0.42;
+
+    const placeGroup = (list, radiusOffset) => {
+      list.forEach((s, idx) => {
+        const ang = curAngle + idx * tightStep;
+        const dist = ag.r + s.r + radiusOffset;
+        const tx = anc.x + Math.cos(ang) * dist;
+        const ty = anc.y + Math.sin(ang) * dist;
+        if (!slotTargets.has(s.uid)) {
+          slotTargets.set(s.uid, { x: tx, y: ty, angle: ang });
+        }
+      });
+      if (list.length > 0) {
+        curAngle += list.length * tightStep + sectionGap;
+      }
+    };
+
+    placeGroup(extList, 58);
+    placeGroup(intList, 64);
+    placeGroup(agmList, 72);
+  }
+
+  for (const n of allNodes) {
+    const pin = state.pinnedPositions[n.uid];
+    const slot = slotTargets.get(n.uid) || { x: width / 2, y: height / 2 };
+    n.targetX = slot.x;
+    n.targetY = slot.y;
+    if (pin) {
+      n.x = n.fx = pin.x;
+      n.y = n.fy = pin.y;
+      n.isPinned = true;
+    } else {
+      n.x = slot.x;
+      n.y = slot.y;
+      n.isPinned = false;
+    }
+  }
 
   const linkSel = gLinks.selectAll('line.link-line').data(links, d => `${d.sourceId}->${d.targetId}`);
   linkSel.exit().remove();
@@ -956,29 +1000,25 @@ function renderGraph(fitAfter = false) {
 
   simulation = d3.forceSimulation(allNodes)
     .force('link', d3.forceLink(links).id(d => d.uid)
-      .distance(d => d.isBridgeEdge ? ((d.target.r || 42) + (d.source.r || 15) + 84) : ((d.target.r || 42) + (d.source.r || 15) + 42))
-      .strength(d => d.isBridgeEdge ? 0.25 : 0.72))
-    .force('charge', d3.forceManyBody().strength(d => d.nodeType === 'agency' ? -520 : -85))
-    .force('collide', d3.forceCollide().radius(d => d.r + (d.nodeType === 'agency' ? 20 : 15)).iterations(2))
-    .force('clusterX', d3.forceX(d => {
+      .distance(d => d.isBridgeEdge ? ((d.target.r || 42) + (d.source.r || 15) + 92) : ((d.target.r || 42) + (d.source.r || 15) + 52))
+      .strength(d => d.isBridgeEdge ? 0.12 : 0.22))
+    .force('charge', d3.forceManyBody().strength(d => d.nodeType === 'agency' ? -450 : -55))
+    .force('collide', d3.forceCollide().radius(d => d.r + (d.nodeType === 'agency' ? 22 : 12)).iterations(3))
+    .force('slotX', d3.forceX(d => {
       if (d.nodeType === 'agency') return (anchors[d.rank] || { x: width / 2 }).x;
-      let sx = 0, c = 0;
-      d.edges.forEach(e => {
-        const ag = agencyNodes.find(a => a.id === e.targetId);
-        if (ag && anchors[ag.rank]) { sx += anchors[ag.rank].x; c++; }
-      });
-      return c ? sx / c : width / 2;
-    }).strength(d => d.nodeType === 'agency' ? 0.28 : 0.05))
-    .force('clusterY', d3.forceY(d => {
+      const ag = agencyNodes.find(a => a.id === d.edges[0]?.targetId);
+      const anc = ag ? (anchors[ag.rank] || { x: width / 2 }) : { x: width / 2 };
+      const dx = (d.targetX ?? anc.x) - anc.x;
+      return anc.x + dx;
+    }).strength(d => d.nodeType === 'agency' ? 0.35 : 0.42))
+    .force('slotY', d3.forceY(d => {
       if (d.nodeType === 'agency') return (anchors[d.rank] || { y: height / 2 }).y;
-      let sy = 0, c = 0;
-      d.edges.forEach(e => {
-        const ag = agencyNodes.find(a => a.id === e.targetId);
-        if (ag && anchors[ag.rank]) { sy += anchors[ag.rank].y; c++; }
-      });
-      return c ? sy / c : height / 2;
-    }).strength(d => d.nodeType === 'agency' ? 0.28 : 0.05))
-    .alphaDecay(0.032)
+      const ag = agencyNodes.find(a => a.id === d.edges[0]?.targetId);
+      const anc = ag ? (anchors[ag.rank] || { y: height / 2 }) : { y: height / 2 };
+      const dy = (d.targetY ?? anc.y) - anc.y;
+      return anc.y + dy;
+    }).strength(d => d.nodeType === 'agency' ? 0.35 : 0.42))
+    .alphaDecay(0.045)
     .on('tick', updatePositionsAndHulls)
     .on('end', () => { if (fitAfter) fitViewToContent(allNodes); });
 
@@ -2199,4 +2239,4 @@ if (autoCfg.autoSync && (autoCfg.agUrl || autoCfg.giftUrl || autoCfg.appScriptUr
 </script>
 </body>
 </html>
-Processed and analyzed in code
+Analyzing
