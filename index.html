@@ -117,7 +117,7 @@
         <div>
           <div class="flex items-center gap-2">
             <h1 class="text-sm font-bold text-slate-900 tracking-tight">Agency Gifting &amp; Supporter Network</h1>
-            <span id="sync-status-badge" class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 border border-slate-200">v9 · Embedded Snapshot</span>
+            <span id="sync-status-badge" class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 border border-slate-200">v10 · Embedded Snapshot</span>
           </div>
           <p class="text-[11px] text-slate-500">
             Loaded: <span id="stat-agencies" class="font-semibold text-slate-800">1/35</span> Agencies &bull;
@@ -457,10 +457,10 @@ const DEFAULT_COLORS = {
 
 const BRIDGE_STEPS = [0, 500, 1000, 2500, 5000, 10000, 50000];
 const KEYS = {
-  DATA: 'agency_net_repo_v9',
-  SYNC: 'agency_net_sync_v9',
-  PINS: 'agency_net_pins_v9',
-  COLORS: 'agency_net_colors_v9'
+  DATA: 'agency_net_repo_v10',
+  SYNC: 'agency_net_sync_v10',
+  PINS: 'agency_net_pins_v10',
+  COLORS: 'agency_net_colors_v10'
 };
 
 const state = {
@@ -841,6 +841,81 @@ window.unpinSelectedNodes = () => {
 // 3. Groups External supporters (largest -> smallest clockwise), leaves a clear gap,
 //    groups Internal Anchor supporters (largest -> smallest clockwise), leaves a gap,
 //    then places AGM (Owner) node(s) after them, pushing bridges slightly outward
+function computeAgencyPodLayout(agsInRank, suppsInRank, baseAnc) {
+  const sortedAgs = [...agsInRank].sort((a, b) => b.value - a.value);
+  const placedUids = new Set();
+  const podAssignments = new Map(); // uid -> { x, y, podOwnerId, podRadius }
+
+  // Estimate each agency's "invisible bubble" radius so neighboring pods never collide
+  const pods = sortedAgs.map(ag => {
+    const attached = suppsInRank.filter(s => !placedUids.has(s.uid) && s.edges.some(e => e.targetId === ag.id));
+    attached.forEach(s => placedUids.add(s.uid));
+    const maxChildR = attached.length ? d3.max(attached, s => s.r) : 14;
+    const tightOrbit = ag.r + maxChildR + 34;
+    const podRadius = Math.max(ag.r + 48, tightOrbit + maxChildR + 24);
+    return { ag, attached, podRadius };
+  });
+
+  // Position agency pod centers cleanly inside the hull with spacing between invisible bubbles
+  const nPods = pods.length;
+  if (nPods === 1) {
+    pods[0].cx = baseAnc.x;
+    pods[0].cy = baseAnc.y;
+  } else {
+    const cols = Math.ceil(Math.sqrt(nPods * 1.15));
+    const rows = Math.ceil(nPods / cols);
+    const maxPodR = d3.max(pods, p => p.podRadius) || 120;
+    const cellGapX = maxPodR * 2.25;
+    const cellGapY = maxPodR * 2.20;
+    const startX = baseAnc.x - ((cols - 1) * cellGapX) / 2;
+    const startY = baseAnc.y - ((rows - 1) * cellGapY) / 2;
+
+    pods.forEach((pod, idx) => {
+      const rIdx = Math.floor(idx / cols);
+      const cIdx = idx % cols;
+      const rowOffset = (rIdx % 2 === 1 && cols > 1) ? cellGapX * 0.25 : 0;
+      pod.cx = startX + cIdx * cellGapX + rowOffset;
+      pod.cy = startY + rIdx * cellGapY;
+    });
+  }
+
+  // Pull each agency's nodes in close around its bubble in order:
+  // External (largest -> smallest clockwise) -> gap -> Internal Anchor (largest -> smallest clockwise) -> gap -> AGM
+  for (const pod of pods) {
+    const { ag, attached, cx, cy, podRadius } = pod;
+    podAssignments.set(ag.uid, { x: cx, y: cy, podOwnerId: ag.id, podRadius });
+
+    const extList = attached.filter(s => classifyRelation(s, ag) === 'external').sort((a, b) => b.value - a.value);
+    const intList = attached.filter(s => classifyRelation(s, ag) === 'anchor').sort((a, b) => b.value - a.value);
+    const agmList = attached.filter(s => classifyRelation(s, ag) === 'owner').sort((a, b) => b.value - a.value);
+
+    // Compact angular layout starting from top-left (-0.85*PI) going clockwise
+    let curAng = -Math.PI * 0.85;
+    const closeStep = 0.21;
+    const groupGap = 0.44;
+
+    const placeCompactGroup = (list, extraPull) => {
+      list.forEach((s, i) => {
+        const ang = curAng + i * closeStep;
+        // Pull nodes close to the agency bubble while leaving room for top ID label
+        const closeDist = ag.r + s.r + 22 + extraPull;
+        const sx = cx + Math.cos(ang) * closeDist;
+        const sy = cy + Math.sin(ang) * closeDist;
+        podAssignments.set(s.uid, { x: sx, y: sy, podOwnerId: ag.id, podRadius });
+      });
+      if (list.length > 0) {
+        curAng += Math.max(closeStep, (list.length - 1) * closeStep) + groupGap;
+      }
+    };
+
+    placeCompactGroup(extList, 0);
+    placeCompactGroup(intList, 6);
+    placeCompactGroup(agmList, 12);
+  }
+
+  return { pods, podAssignments };
+}
+
 window.smartRearrangeHull = (rank) => {
   const wrap = document.getElementById('canvas-wrap');
   const width = wrap.clientWidth || 960;
@@ -865,63 +940,42 @@ window.smartRearrangeHull = (rank) => {
 
   const anchors = getClusterAnchors(width, height);
   const baseAnc = anchors[rank] || { x: width / 2, y: height / 2 };
+  const { podAssignments } = computeAgencyPodLayout(agsInRank, suppsInRank, baseAnc);
 
-  // Sort agencies largest-first and distribute cleanly around the hull sub-center
-  agsInRank.sort((a, b) => b.value - a.value);
-  agsInRank.forEach((ag, idx) => {
-    if (agsInRank.length === 1) {
-      ag.x = baseAnc.x;
-      ag.y = baseAnc.y;
-    } else {
-      const subR = Math.min(130, 48 + agsInRank.length * 11);
-      const ang = (2 * Math.PI * idx) / agsInRank.length - Math.PI / 2;
-      ag.x = baseAnc.x + Math.cos(ang) * subR;
-      ag.y = baseAnc.y + Math.sin(ang) * subR;
+  for (const n of [...agsInRank, ...suppsInRank]) {
+    const slot = podAssignments.get(n.uid);
+    if (slot) {
+      n.x = slot.x;
+      n.y = slot.y;
+      n.podOwnerId = slot.podOwnerId;
+      n.podRadius = slot.podRadius;
     }
-  });
-
-  // For each agency, place supporters clockwise from largest to smallest:
-  // External group -> spacing gap -> Internal Anchor group -> spacing gap -> AGM
-  const placedUids = new Set();
-  for (const ag of agsInRank) {
-    const attached = suppsInRank.filter(s => !placedUids.has(s.uid) && s.edges.some(e => e.targetId === ag.id));
-    const extList = attached.filter(s => classifyRelation(s, ag) === 'external').sort((a, b) => b.value - a.value);
-    const intList = attached.filter(s => classifyRelation(s, ag) === 'anchor').sort((a, b) => b.value - a.value);
-    const agmList = attached.filter(s => classifyRelation(s, ag) === 'owner').sort((a, b) => b.value - a.value);
-
-    let curAng = -Math.PI * 0.85;
-    const step = 0.25;
-    const gap = 0.46;
-
-    const layoutGroup = (list, baseDist) => {
-      list.forEach((s, i) => {
-        const ang = curAng + i * step;
-        const bridgeBoost = s.isBridge ? 22 : 0;
-        const rDist = ag.r + s.r + baseDist + bridgeBoost;
-        s.x = ag.x + Math.cos(ang) * rDist;
-        s.y = ag.y + Math.sin(ang) * rDist;
-        placedUids.add(s.uid);
-      });
-      if (list.length > 0) curAng += list.length * step + gap;
-    };
-
-    layoutGroup(extList, 56);
-    layoutGroup(intList, 62);
-    layoutGroup(agmList, 70);
   }
 
-  // Run a short collision-clearance pass so bubbles & labels have clean spacing
+  // Keep each agency's nodes pulled toward their own agency bubble while separating invisible bubbles
   const hullNodes = [...agsInRank, ...suppsInRank];
+  const agCenterMap = new Map(agsInRank.map(a => [a.id, a]));
+
   const sim = d3.forceSimulation(hullNodes)
-    .force('collide', d3.forceCollide().radius(d => d.r + (d.nodeType === 'agency' ? 24 : 14)).iterations(4))
-    .force('x', d3.forceX(d => d.x).strength(0.35))
-    .force('y', d3.forceY(d => d.y).strength(0.35))
+    .force('collide', d3.forceCollide().radius(d => d.r + (d.nodeType === 'agency' ? 28 : 11)).iterations(4))
+    .force('pullClose', d3.forceX(d => {
+      if (d.nodeType === 'agency') return d.x;
+      const ownerAg = agCenterMap.get(d.podOwnerId);
+      return ownerAg ? ownerAg.x : d.x;
+    }).strength(d => d.nodeType === 'agency' ? 0.25 : 0.28))
+    .force('pullCloseY', d3.forceY(d => {
+      if (d.nodeType === 'agency') return d.y;
+      const ownerAg = agCenterMap.get(d.podOwnerId);
+      return ownerAg ? ownerAg.y : d.y;
+    }).strength(d => d.nodeType === 'agency' ? 0.25 : 0.28))
+    .force('slotX', d3.forceX(d => d.x).strength(0.22))
+    .force('slotY', d3.forceY(d => d.y).strength(0.22))
     .stop();
 
-  for (let i = 0; i < 60; i++) sim.tick();
+  for (let i = 0; i < 80; i++) sim.tick();
 
   updatePositionsAndHulls();
-  if (simulation) simulation.alpha(0.18).restart();
+  if (simulation) simulation.alpha(0.14).restart();
 };
 
 function renderGraph(fitAfter = false) {
@@ -2484,4 +2538,4 @@ if (autoCfg.autoSync && (autoCfg.agUrl || autoCfg.giftUrl || autoCfg.appScriptUr
 </script>
 </body>
 </html>
-Analyzing
+Processed and analyzed in code
