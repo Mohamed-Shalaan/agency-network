@@ -1885,6 +1885,22 @@ function normKey(obj, cands) {
   return null;
 }
 
+function normalizeTargetProgress(rawProg, incomeVal, targetVal) {
+  if (incomeVal && targetVal && Number(targetVal) > 0) {
+    return Number(((Number(incomeVal) / Number(targetVal)) * 100).toFixed(2));
+  }
+  if (rawProg === null || rawProg === undefined || rawProg === '') return null;
+  const str = String(rawProg).trim();
+  const hasPercentSign = str.includes('%');
+  const num = parseFloat(str.replace(/%/g, '').replace(/,/g, ''));
+  if (isNaN(num)) return 0;
+  // Google Sheets CSV exports percentage-formatted cells as raw ratios (e.g. 1.4843 -> 148.43%, 0.591 -> 59.10%)
+  if (!hasPercentSign && num !== 0 && Math.abs(num) <= 10) {
+    return Number((num * 100).toFixed(2));
+  }
+  return Number(num.toFixed(2));
+}
+
 function parseRosterRows(rows) {
   if (!rows?.length) return [];
   const s = rows[0];
@@ -1892,7 +1908,7 @@ function parseRosterRows(rows) {
   const kName = normKey(s, ['name', 'agency name', 'agency_name']);
   const kRank = normKey(s, ['level in nov', 'level', 'rank']);
   const kInc = normKey(s, ['income until yest', 'income_until_yest', 'income']);
-  const kTgt = normKey(s, ['target', 'monthly target']);
+  const kTgt = normKey(s, ['target in nov', 'target', 'monthly target']);
   const kProg = normKey(s, ['target progress', 'target_progress', 'progress']);
   const kOwner = normKey(s, ['agency owner id', 'agency_owner_id', 'owner id', 'owner_id']);
   if (!kId) return [];
@@ -1904,15 +1920,8 @@ function parseRosterRows(rows) {
     const rank = RANK_ORDER.find(rk => rk.toLowerCase() === rkRaw.toLowerCase()) || rkRaw || null;
     const incVal = kInc ? Number(String(r[kInc]).replace(/,/g, '')) || 0 : null;
     const tgtVal = kTgt ? Number(String(r[kTgt]).replace(/,/g, '')) || 0 : null;
-    const progRaw = kProg ? String(r[kProg]).trim() : '';
-    let prog = progRaw ? parseFloat(progRaw.replace('%', '').replace(/,/g, '')) || 0 : null;
-
-    if (incVal !== null && tgtVal > 0) {
-      prog = Number(((incVal / tgtVal) * 100).toFixed(2));
-    } else if (prog !== null && !progRaw.includes('%') && Math.abs(prog) <= 10) {
-      prog = Number((prog * 100).toFixed(2));
-    }
-
+    const progRaw = kProg ? r[kProg] : null;
+    const prog = normalizeTargetProgress(progRaw, incVal, tgtVal);
     return {
       id,
       name: kName ? String(r[kName]).trim() : null,
@@ -1937,6 +1946,9 @@ function mergeTablesIntoRepo(rosterUpdates, giftingRows) {
     if (u.targetProgress !== null) prev.targetProgress = u.targetProgress;
     if (u.ownerId !== null) prev.ownerId = u.ownerId;
     prev.target = computeTarget(prev.incomeYest, prev.targetProgress, u.target);
+    if (prev.incomeYest > 0 && prev.target > 0) {
+      prev.targetProgress = Number(((prev.incomeYest / prev.target) * 100).toFixed(2));
+    }
     agMap.set(u.id, prev);
   }
 
@@ -2187,4 +2199,4 @@ if (autoCfg.autoSync && (autoCfg.agUrl || autoCfg.giftUrl || autoCfg.appScriptUr
 </script>
 </body>
 </html>
-Inspecting graph node properties and manual editor settings
+Processed and analyzed in code
