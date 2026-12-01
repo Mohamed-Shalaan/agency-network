@@ -1902,14 +1902,23 @@ function parseRosterRows(rows) {
     if (!id) return null;
     const rkRaw = kRank ? String(r[kRank]).trim() : '';
     const rank = RANK_ORDER.find(rk => rk.toLowerCase() === rkRaw.toLowerCase()) || rkRaw || null;
+    const incVal = kInc ? Number(String(r[kInc]).replace(/,/g, '')) || 0 : null;
+    const tgtVal = kTgt ? Number(String(r[kTgt]).replace(/,/g, '')) || 0 : null;
     const progRaw = kProg ? String(r[kProg]).trim() : '';
-    const prog = progRaw ? parseFloat(progRaw.replace('%', '').replace(/,/g, '')) || 0 : null;
+    let prog = progRaw ? parseFloat(progRaw.replace('%', '').replace(/,/g, '')) || 0 : null;
+
+    if (incVal !== null && tgtVal > 0) {
+      prog = Number(((incVal / tgtVal) * 100).toFixed(2));
+    } else if (prog !== null && !progRaw.includes('%') && Math.abs(prog) <= 10) {
+      prog = Number((prog * 100).toFixed(2));
+    }
+
     return {
       id,
       name: kName ? String(r[kName]).trim() : null,
       rank,
-      incomeYest: kInc ? Number(String(r[kInc]).replace(/,/g, '')) || 0 : null,
-      target: kTgt ? Number(String(r[kTgt]).replace(/,/g, '')) || 0 : null,
+      incomeYest: incVal,
+      target: tgtVal,
       targetProgress: prog,
       ownerId: kOwner ? Number(String(r[kOwner]).replace(/,/g, '')) || 0 : null
     };
