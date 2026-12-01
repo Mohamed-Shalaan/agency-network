@@ -1,4 +1,3 @@
-
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -16,19 +15,34 @@
       background-color: #f8fafc;
       color: #0f172a;
       overflow: hidden;
-      user-select: none;
     }
     .mono { font-family: 'JetBrains Mono', monospace; }
+
+    /* Enable effortless text selection & copy/paste across Inspector, Tables, Modals, Tooltips */
+    aside, #roster-modal, #sync-modal, #tooltip, #color-customizer-panel, #floating-legend, input, textarea, select {
+      user-select: text !important;
+      -webkit-user-select: text !important;
+    }
 
     #canvas-wrap {
       background-color: #ffffff;
       background-image: radial-gradient(#cbd5e1 1px, transparent 1px);
       background-size: 22px 22px;
+      user-select: none;
     }
 
     .rank-hull-group { cursor: move; }
-    .rank-hull-group:hover .hull-path { stroke-width: 2.6px; filter: brightness(0.97); }
-    .hull-path { stroke-linejoin: round; stroke-linecap: round; transition: stroke-width 0.15s ease; }
+    .rank-hull-group:hover .hull-path { stroke-width: 2.6px; }
+    .hull-path {
+      stroke-linejoin: round;
+      stroke-linecap: round;
+      pointer-events: all;
+      transition: stroke-width 0.15s ease;
+    }
+    .hull-pill {
+      cursor: move;
+      pointer-events: all;
+    }
 
     .link-line { transition: stroke-opacity 0.15s ease; cursor: pointer; }
     .link-line:hover { stroke-opacity: 1 !important; }
@@ -51,6 +65,19 @@
       stroke-linejoin: round;
     }
 
+    .editable-field {
+      transition: border-color 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease;
+    }
+    .editable-field:hover {
+      border-color: #94a3b8;
+    }
+    .editable-field:focus {
+      outline: none;
+      border-color: #d97706;
+      box-shadow: 0 0 0 2px rgba(217, 119, 6, 0.16);
+      background-color: #ffffff;
+    }
+
     ::-webkit-scrollbar { width: 6px; height: 6px; }
     ::-webkit-scrollbar-track { background: #f1f5f9; }
     ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 3px; }
@@ -64,14 +91,18 @@
       cursor: pointer;
     }
     input[type="color"]::-webkit-color-swatch-wrapper { padding: 0; }
-    input[type="color"]::-webkit-color-swatch { border: 1px solid rgba(15,23,42,0.18); border-radius: 5px; }
+    input[type="color"]::-webkit-color-swatch { border: 1px solid rgba(15,23,42,0.2); border-radius: 5px; }
   </style>
 </head>
 <body class="h-screen w-screen flex flex-col">
 
+  <!-- Copy Toast Notification -->
+  <div id="copy-toast" class="hidden fixed bottom-4 left-1/2 -translate-x-1/2 z-50 bg-slate-900 text-white text-xs font-semibold px-3.5 py-2 rounded-full shadow-lg border border-slate-700 pointer-events-none">
+    Copied to clipboard
+  </div>
+
   <!-- Top Control Header -->
   <header class="bg-white/95 backdrop-blur border-b border-slate-200 px-3 py-2 flex flex-col gap-1.5 z-20 shadow-sm">
-    <!-- Row 1: Title, Progressive Rank Loader, Modals -->
     <div class="flex flex-wrap items-center justify-between gap-2">
       <div class="flex items-center gap-2.5">
         <div class="w-8 h-8 rounded-lg bg-slate-900 text-white flex items-center justify-center shadow-sm">
@@ -100,6 +131,10 @@
         <button id="btn-load-all" class="px-2 py-1.5 rounded-lg bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 text-xs font-medium transition">Load All (35)</button>
         <button id="btn-reset-s" class="px-2 py-1.5 rounded-lg bg-white hover:bg-slate-50 text-slate-600 border border-slate-200 text-xs font-medium transition">Reset to S</button>
         <button id="btn-open-roster" class="px-2.5 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 text-xs font-semibold transition">Agency Roster (35)</button>
+        <button id="btn-toggle-colors" class="px-2.5 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 text-xs font-semibold transition flex items-center gap-1.5">
+          <span class="w-2.5 h-2.5 rounded-full bg-gradient-to-tr from-rose-700 via-amber-500 to-sky-500"></span>
+          <span>Colors</span>
+        </button>
         <button id="btn-open-sync" class="px-2.5 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-xs font-semibold transition flex items-center gap-1.5">
           <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
           <span>Data &amp; Sync</span>
@@ -107,7 +142,6 @@
       </div>
     </div>
 
-    <!-- Row 2: Metric Filters, Sliders, Search & Color Customizer -->
     <div class="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-slate-100 text-xs">
       <div class="flex flex-wrap items-center gap-2">
         <div class="flex items-center bg-slate-100 p-0.5 rounded-lg border border-slate-200">
@@ -158,11 +192,6 @@
           <input id="chk-highlight-internal" type="checkbox" checked class="rounded text-amber-600 focus:ring-0" />
           <span class="font-medium text-slate-700">Role Colors</span>
         </label>
-
-        <button id="btn-toggle-colors" class="px-2.5 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 font-semibold transition flex items-center gap-1.5">
-          <span class="w-2.5 h-2.5 rounded-full bg-gradient-to-tr from-rose-700 via-amber-500 to-sky-500"></span>
-          <span>Colors</span>
-        </button>
       </div>
     </div>
   </header>
@@ -177,7 +206,7 @@
       <div id="color-customizer-panel" class="hidden absolute top-3 right-3 z-30 bg-white/98 backdrop-blur border border-slate-200 rounded-2xl shadow-xl p-3.5 w-72 text-xs space-y-3">
         <div class="flex items-center justify-between border-b border-slate-100 pb-2">
           <span class="font-bold text-slate-900">Customize Node &amp; Line Colors</span>
-          <button id="btn-close-colors" class="text-slate-400 hover:text-slate-700 font-bold text-sm px-1">&times;</button>
+          <button id="btn-close-colors" class="text-slate-400 hover:text-slate-700 font-bold text-base px-1">&times;</button>
         </div>
 
         <div class="space-y-1.5">
@@ -235,12 +264,12 @@
       <div id="tooltip" class="hidden fixed z-50 pointer-events-none bg-slate-900/95 text-white rounded-xl px-3 py-2.5 text-xs shadow-xl border border-slate-700 max-w-xs"></div>
     </div>
 
-    <!-- Right-Side Inspector Drawer -->
+    <!-- Right-Side Inspector & Copy/Paste Friendly Editor Drawer -->
     <aside class="w-80 bg-white border-l border-slate-200 h-full flex flex-col z-10 shadow-sm">
       <div class="px-3.5 py-2.5 border-b border-slate-200 flex items-center justify-between bg-slate-50/70">
         <div>
-          <h2 class="text-xs font-bold uppercase tracking-wider text-slate-700">Inspector &amp; Editor</h2>
-          <p class="text-[11px] text-slate-500">Click any node or line to inspect or edit</p>
+          <h2 class="text-xs font-bold uppercase tracking-wider text-slate-700">Inspector &amp; Manual Editor</h2>
+          <p class="text-[11px] text-slate-500">All IDs &amp; values are editable &amp; copyable</p>
         </div>
         <span id="removed-badge" class="hidden text-[10px] font-semibold bg-rose-100 text-rose-700 px-2 py-0.5 rounded-full">0 hidden</span>
       </div>
@@ -250,9 +279,9 @@
           <div class="bg-amber-50/80 border border-amber-200/80 rounded-xl p-3 text-slate-700 space-y-1">
             <div class="font-bold text-amber-900 text-xs">Quick Controls</div>
             <ul class="list-disc pl-4 space-y-1 text-[11px] text-slate-600">
-              <li><strong>Move Whole Hull:</strong> Drag any shaded Rank background or Rank title to move the entire cluster together.</li>
-              <li><strong>Move Single Node:</strong> Drag any bubble to pin it in place; double-click to release.</li>
-              <li><strong>Colors:</strong> Click <strong>Colors</strong> in the top bar to customize rank, AGM, external, and line colors.</li>
+              <li><strong>Copy / Edit Any ID:</strong> Click any bubble or line to edit its IDs, source agency, owner ID, or coin values—or <strong>Right-Click</strong> any bubble to copy its ID directly.</li>
+              <li><strong>Move Whole Hull:</strong> Drag any shaded Rank area or its top pill badge to move the entire cluster together.</li>
+              <li><strong>Pin / Release Node:</strong> Drag any bubble to pin it in place; double-click to release.</li>
             </ul>
           </div>
 
@@ -281,7 +310,7 @@
       <div class="px-5 py-3.5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3 bg-slate-50">
         <div>
           <h3 class="text-sm font-bold text-slate-900">Agency Roster &amp; November Performance (35 Agencies)</h3>
-          <p class="text-[11px] text-slate-500">Edit any cell inline or click Focus/Load to jump to the agency on the map.</p>
+          <p class="text-[11px] text-slate-500">All columns (including Agency ID) are editable &amp; copy/paste friendly.</p>
         </div>
         <div class="flex items-center gap-2">
           <input id="roster-search" type="text" placeholder="Filter ID, Name, Owner..." class="bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs w-48 focus:outline-none focus:border-indigo-500" />
@@ -413,10 +442,10 @@ const DEFAULT_COLORS = {
 
 const BRIDGE_STEPS = [0, 500, 1000, 2500, 5000, 10000, 50000];
 const KEYS = {
-  DATA: 'agency_net_repo_v6',
-  SYNC: 'agency_net_sync_v6',
-  PINS: 'agency_net_pins_v6',
-  COLORS: 'agency_net_colors_v6'
+  DATA: 'agency_net_repo_v8',
+  SYNC: 'agency_net_sync_v8',
+  PINS: 'agency_net_pins_v8',
+  COLORS: 'agency_net_colors_v8'
 };
 
 const state = {
@@ -442,20 +471,15 @@ const state = {
 };
 
 // ============================================================================
-// 2. COLOR & FORMATTING HELPERS
+// 2. COLOR, CLIPBOARD & FORMATTING HELPERS
 // ============================================================================
 function hexToRgba(hex, alpha) {
   const clean = (hex || '#64748b').replace('#', '');
   const num = parseInt(clean.length === 3 ? clean.split('').map(c => c + c).join('') : clean, 16);
-  const r = (num >> 16) & 255;
-  const g = (num >> 8) & 255;
-  const b = num & 255;
-  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+  return `rgba(${(num >> 16) & 255}, ${(num >> 8) & 255}, ${num & 255}, ${alpha})`;
 }
 
-function getRankColor(rank) {
-  return state.colors.ranks[rank] || '#059669';
-}
+const getRankColor = (rank) => state.colors.ranks[rank] || '#059669';
 
 const fmtCoins = (n) => {
   if (n == null || isNaN(n)) return '0';
@@ -467,6 +491,30 @@ const fmtCoins = (n) => {
 const fmtExact = (n) => Math.round(n || 0).toLocaleString();
 const fmtPct = (n) => (n == null || isNaN(n)) ? '0.00%' : Number(n).toFixed(2) + '%';
 const progressColor = (p) => p >= 100 ? 'bg-emerald-500' : p >= 75 ? 'bg-sky-500' : p >= 40 ? 'bg-amber-500' : 'bg-rose-500';
+
+let toastTimer = null;
+window.copyValue = (val, btnEl) => {
+  const txt = String(val ?? '').trim();
+  navigator.clipboard.writeText(txt);
+  if (btnEl) {
+    const orig = btnEl.innerHTML;
+    btnEl.innerHTML = '✓';
+    btnEl.classList.add('text-emerald-600', 'border-emerald-300', 'bg-emerald-50');
+    setTimeout(() => {
+      btnEl.innerHTML = orig;
+      btnEl.classList.remove('text-emerald-600', 'border-emerald-300', 'bg-emerald-50');
+    }, 900);
+  }
+  const toast = document.getElementById('copy-toast');
+  toast.textContent = `Copied: ${txt}`;
+  toast.classList.remove('hidden');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => toast.classList.add('hidden'), 1500);
+};
+
+function copyBtnHtml(valExpr, title = 'Copy value') {
+  return `<button type="button" onclick="copyValue(${valExpr}, this)" title="${title}" class="px-1.5 py-0.5 rounded border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-500 hover:text-slate-900 text-[10px] font-semibold shrink-0 transition">Copy</button>`;
+}
 
 // ============================================================================
 // 3. DATA HYDRATION & STORAGE
@@ -697,13 +745,13 @@ let nodeMergeRef = null;
 
 function getClusterAnchors(width, height) {
   const cx = width * 0.48, cy = height * 0.50;
-  const rx = Math.min(width * 0.31, 390), ry = Math.min(height * 0.29, 280);
+  const rx = Math.min(width * 0.36, 460), ry = Math.min(height * 0.34, 330);
   const defaults = {
-    'S':       { x: cx,             y: cy - ry * 0.88 },
-    'A':       { x: cx + rx * 0.92, y: cy - ry * 0.30 },
-    'B':       { x: cx + rx * 0.62, y: cy + ry * 0.85 },
-    'Baby':    { x: cx - rx * 0.78, y: cy + ry * 0.72 },
-    'at risk': { x: cx - rx * 0.95, y: cy - ry * 0.32 }
+    'S':       { x: cx,             y: cy - ry * 0.92 },
+    'A':       { x: cx + rx * 0.96, y: cy - ry * 0.32 },
+    'B':       { x: cx + rx * 0.65, y: cy + ry * 0.88 },
+    'Baby':    { x: cx - rx * 0.82, y: cy + ry * 0.78 },
+    'at risk': { x: cx - rx * 0.98, y: cy - ry * 0.34 }
   };
   return { ...defaults, ...state.customAnchors };
 }
@@ -719,7 +767,6 @@ function renderGraph(fitAfter = false) {
   currentSupporterNodes = supporterNodes;
   currentLinks = links;
 
-  // Stats
   document.getElementById('stat-agencies').textContent = `${agencyNodes.length}/${state.data.agencies.length}`;
   document.getElementById('stat-supporters').textContent = supporterNodes.length.toLocaleString();
   document.getElementById('stat-bridges').textContent = supporterNodes.filter(s => s.isBridge).length.toLocaleString();
@@ -737,14 +784,14 @@ function renderGraph(fitAfter = false) {
       n.x = p.x; n.y = p.y; n.isPinned = false;
     } else if (n.nodeType === 'agency') {
       const anc = anchors[n.rank] || { x: width / 2, y: height / 2 };
-      n.x = anc.x + (Math.random() - 0.5) * 70;
-      n.y = anc.y + (Math.random() - 0.5) * 70;
+      n.x = anc.x + (Math.random() - 0.5) * 65;
+      n.y = anc.y + (Math.random() - 0.5) * 65;
       n.isPinned = false;
     } else {
       const tid = n.edges[0]?.targetId;
       const base = (tid && (state.pinnedPositions[`A_${tid}`] || prevNodeCoords.get(`A_${tid}`))) || anchors[agencyNodes.find(a => a.id === tid)?.rank] || { x: width / 2, y: height / 2 };
-      n.x = base.x + (Math.random() - 0.5) * 95;
-      n.y = base.y + (Math.random() - 0.5) * 95;
+      n.x = base.x + (Math.random() - 0.5) * 90;
+      n.y = base.y + (Math.random() - 0.5) * 90;
       n.isPinned = false;
     }
   }
@@ -756,7 +803,6 @@ function renderGraph(fitAfter = false) {
 
   allNodes.forEach(n => { n.r = n.nodeType === 'agency' ? rAgency(n.value) : rSupporter(n.value); });
 
-  // Links
   const linkSel = gLinks.selectAll('line.link-line').data(links, d => `${d.sourceId}->${d.targetId}`);
   linkSel.exit().remove();
 
@@ -780,13 +826,17 @@ function renderGraph(fitAfter = false) {
       return state.colors.linkOpacity;
     });
 
-  // Nodes
   const nodeSel = gNodes.selectAll('g.node-group').data(allNodes, d => d.uid);
   nodeSel.exit().remove();
 
   const nodeEnter = nodeSel.enter().append('g')
     .attr('class', 'node-group')
     .on('click', (ev, d) => { ev.stopPropagation(); selectItem({ type: d.nodeType, id: d.id }); })
+    .on('contextmenu', (ev, d) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      copyValue(d.id);
+    })
     .on('dblclick', (ev, d) => {
       ev.stopPropagation();
       if (state.pinnedPositions[d.uid]) {
@@ -802,12 +852,14 @@ function renderGraph(fitAfter = false) {
     .on('mouseleave', hideTooltip)
     .call(d3.drag()
       .on('start', (ev, d) => {
+        ev.sourceEvent.stopPropagation();
         if (!ev.active && simulation) simulation.alphaTarget(0.15).restart();
         d.fx = d.x; d.fy = d.y;
       })
       .on('drag', (ev, d) => {
         d.fx = d.x = ev.x;
         d.fy = d.y = ev.y;
+        updatePositionsAndHulls();
       })
       .on('end', (ev, d) => {
         if (!ev.active && simulation) simulation.alphaTarget(0);
@@ -905,8 +957,8 @@ function renderGraph(fitAfter = false) {
   simulation = d3.forceSimulation(allNodes)
     .force('link', d3.forceLink(links).id(d => d.uid)
       .distance(d => d.isBridgeEdge ? ((d.target.r || 42) + (d.source.r || 15) + 84) : ((d.target.r || 42) + (d.source.r || 15) + 42))
-      .strength(d => d.isBridgeEdge ? 0.30 : 0.72))
-    .force('charge', d3.forceManyBody().strength(d => d.nodeType === 'agency' ? -480 : -85))
+      .strength(d => d.isBridgeEdge ? 0.25 : 0.72))
+    .force('charge', d3.forceManyBody().strength(d => d.nodeType === 'agency' ? -520 : -85))
     .force('collide', d3.forceCollide().radius(d => d.r + (d.nodeType === 'agency' ? 20 : 15)).iterations(2))
     .force('clusterX', d3.forceX(d => {
       if (d.nodeType === 'agency') return (anchors[d.rank] || { x: width / 2 }).x;
@@ -916,7 +968,7 @@ function renderGraph(fitAfter = false) {
         if (ag && anchors[ag.rank]) { sx += anchors[ag.rank].x; c++; }
       });
       return c ? sx / c : width / 2;
-    }).strength(d => d.nodeType === 'agency' ? 0.24 : 0.05))
+    }).strength(d => d.nodeType === 'agency' ? 0.28 : 0.05))
     .force('clusterY', d3.forceY(d => {
       if (d.nodeType === 'agency') return (anchors[d.rank] || { y: height / 2 }).y;
       let sy = 0, c = 0;
@@ -925,11 +977,12 @@ function renderGraph(fitAfter = false) {
         if (ag && anchors[ag.rank]) { sy += anchors[ag.rank].y; c++; }
       });
       return c ? sy / c : height / 2;
-    }).strength(d => d.nodeType === 'agency' ? 0.24 : 0.05))
+    }).strength(d => d.nodeType === 'agency' ? 0.28 : 0.05))
     .alphaDecay(0.032)
     .on('tick', updatePositionsAndHulls)
     .on('end', () => { if (fitAfter) fitViewToContent(allNodes); });
 
+  updatePositionsAndHulls();
   if (fitAfter) setTimeout(() => fitViewToContent(allNodes), 420);
 }
 
@@ -945,6 +998,47 @@ function updatePositionsAndHulls() {
   }
   drawRankHulls();
 }
+
+const hullDragBehavior = d3.drag()
+  .on('start', function(ev) {
+    ev.sourceEvent.stopPropagation();
+    d3.select(this).raise();
+    if (simulation) simulation.stop();
+  })
+  .on('drag', function(ev) {
+    const rank = d3.select(this).attr('data-rank');
+    const dx = ev.dx;
+    const dy = ev.dy;
+    const agsInRank = currentAgencyNodes.filter(a => a.rank === rank);
+    if (!agsInRank.length) return;
+
+    const agIdSet = new Set(agsInRank.map(a => a.id));
+    const suppsInHull = currentSupporterNodes.filter(s =>
+      s.edges.length > 0 && s.edges.every(e => agIdSet.has(e.targetId))
+    );
+
+    for (const n of [...agsInRank, ...suppsInHull]) {
+      n.x += dx;
+      n.y += dy;
+      n.fx = n.x;
+      n.fy = n.y;
+      n.isPinned = true;
+      state.pinnedPositions[n.uid] = { x: n.x, y: n.y };
+    }
+
+    state.customAnchors[rank] = {
+      x: d3.mean(agsInRank, a => a.x),
+      y: d3.mean(agsInRank, a => a.y)
+    };
+
+    if (nodeMergeRef) {
+      nodeMergeRef.select('circle.pin-indicator').attr('opacity', nd => nd.isPinned ? 1 : 0);
+    }
+    updatePositionsAndHulls();
+  })
+  .on('end', function() {
+    saveStorage(KEYS.PINS, state.pinnedPositions);
+  });
 
 function drawRankHulls() {
   const rankGroups = [];
@@ -965,7 +1059,7 @@ function drawRankHulls() {
     const hull = d3.polygonHull(pts);
     if (hull) {
       const centroid = d3.polygonCentroid(hull);
-      rankGroups.push({ rank, hull, labelX: centroid[0], labelY: d3.min(hull, p => p[1]) - 8, count: ags.length });
+      rankGroups.push({ rank, hull, labelX: centroid[0], labelY: d3.min(hull, p => p[1]) - 12, count: ags.length });
     }
   }
 
@@ -974,47 +1068,15 @@ function drawRankHulls() {
 
   const hullEnter = hullSel.enter().append('g')
     .attr('class', 'rank-hull-group')
-    .call(d3.drag()
-      .on('start', function(ev) {
-        ev.sourceEvent.stopPropagation();
-        if (simulation) simulation.stop();
-      })
-      .on('drag', function(ev, d) {
-        const dx = ev.dx, dy = ev.dy;
-        const agsInRank = currentAgencyNodes.filter(a => a.rank === d.rank);
-        const agIdSet = new Set(agsInRank.map(a => a.id));
-        const suppsInHull = currentSupporterNodes.filter(s =>
-          s.edges.every(e => agIdSet.has(e.targetId))
-        );
-
-        for (const n of [...agsInRank, ...suppsInHull]) {
-          n.x += dx;
-          n.y += dy;
-          n.fx = n.x;
-          n.fy = n.y;
-          n.isPinned = true;
-          state.pinnedPositions[n.uid] = { x: n.x, y: n.y };
-        }
-        if (agsInRank.length) {
-          state.customAnchors[d.rank] = {
-            x: d3.mean(agsInRank, a => a.x),
-            y: d3.mean(agsInRank, a => a.y)
-          };
-        }
-        if (nodeMergeRef) {
-          nodeMergeRef.select('circle.pin-indicator').attr('opacity', nd => nd.isPinned ? 1 : 0);
-        }
-        updatePositionsAndHulls();
-      })
-      .on('end', function() {
-        saveStorage(KEYS.PINS, state.pinnedPositions);
-      })
-    );
+    .attr('data-rank', d => d.rank)
+    .call(hullDragBehavior);
 
   hullEnter.append('path').attr('class', 'hull-path');
-  hullEnter.append('text').attr('class', 'hull-label label-halo').attr('text-anchor', 'middle').attr('font-size', '11px').attr('font-weight', '800').attr('letter-spacing', '0.06em');
+  hullEnter.append('rect').attr('class', 'hull-pill').attr('rx', 9).attr('ry', 9).attr('height', 19);
+  hullEnter.append('text').attr('class', 'hull-label').attr('text-anchor', 'middle').attr('font-size', '10.5px').attr('font-weight', '800').attr('letter-spacing', '0.05em').attr('fill', '#ffffff').attr('pointer-events', 'none');
 
-  const hullMerge = hullEnter.merge(hullSel);
+  const hullMerge = hullEnter.merge(hullSel).attr('data-rank', d => d.rank);
+
   hullMerge.select('path.hull-path')
     .attr('d', d => 'M' + d.hull.map(p => p.join(',')).join('L') + 'Z')
     .attr('fill', d => hexToRgba(getRankColor(d.rank), 0.12))
@@ -1025,8 +1087,13 @@ function drawRankHulls() {
   hullMerge.select('text.hull-label')
     .attr('x', d => d.labelX)
     .attr('y', d => d.labelY)
-    .attr('fill', d => getRankColor(d.rank))
-    .text(d => `${(RANK_LABELS[d.rank] || d.rank).toUpperCase()} (${d.count})`);
+    .text(d => `✥ ${(RANK_LABELS[d.rank] || d.rank).toUpperCase()} (${d.count})`);
+
+  hullMerge.select('rect.hull-pill')
+    .attr('x', d => d.labelX - 58)
+    .attr('y', d => d.labelY - 13.5)
+    .attr('width', 116)
+    .attr('fill', d => getRankColor(d.rank));
 }
 
 function fitViewToContent(nodes) {
@@ -1127,7 +1194,7 @@ function renderLegendAndColorPickers() {
       </div>
     </div>
     <div class="mt-2 pt-1.5 border-t border-slate-100 flex items-center justify-between text-[10px] text-slate-400">
-      <span>Drag Hull or Node to move</span>
+      <span>Drag Hull or Node &bull; Right-click ID to copy</span>
       <button onclick="unpinAllNodes()" class="text-slate-600 hover:text-slate-900 font-semibold underline ml-2">Unpin All</button>
     </div>
   `;
@@ -1161,7 +1228,7 @@ window.updateRankColor = (rank, hex) => {
 };
 
 // ============================================================================
-// 7. RANK CONTROLS, INSPECTOR & ROSTER TABLE
+// 7. RANK CONTROLS, COPY/PASTE-FRIENDLY INSPECTOR & ROSTER TABLE
 // ============================================================================
 function renderRankControls() {
   const bar = document.getElementById('rank-step-bar');
@@ -1277,36 +1344,57 @@ function renderInspector() {
       </div>
 
       <div class="border border-slate-200 rounded-xl p-3 bg-slate-50/70 space-y-2.5">
-        <div class="flex items-center justify-between">
-          <div>
-            <div class="text-[10px] font-bold uppercase text-slate-400">Agency Roster</div>
-            <div class="text-base font-extrabold text-slate-900 mono">#${ag.id}</div>
+        <div class="flex items-center justify-between gap-2">
+          <div class="flex-1 min-w-0">
+            <label class="block text-[10px] font-bold uppercase text-slate-400 mb-0.5">Agency ID (Editable)</label>
+            <div class="flex items-center gap-1">
+              <input id="edit-ag-id" type="number" value="${ag.id}" onfocus="this.select()" onchange="renameAgencyId(${ag.id}, this.value)" class="editable-field w-full border border-slate-200 rounded px-2 py-1 text-sm font-extrabold text-slate-900 mono bg-white" />
+              ${copyBtnHtml(`document.getElementById('edit-ag-id').value`, 'Copy Agency ID')}
+            </div>
           </div>
-          <select onchange="updateAgencyRank(${ag.id}, this.value)" class="border border-slate-300 rounded-lg px-2 py-1 text-xs font-bold bg-white">
-            ${RANK_ORDER.map(r => `<option value="${r}" ${r === ag.rank ? 'selected' : ''}>${r}</option>`).join('')}
-          </select>
+          <div>
+            <label class="block text-[10px] font-bold uppercase text-slate-400 mb-0.5">Rank</label>
+            <select onchange="updateAgencyRank(${ag.id}, this.value)" class="editable-field border border-slate-200 rounded-lg px-2 py-1.5 text-xs font-bold bg-white">
+              ${RANK_ORDER.map(r => `<option value="${r}" ${r === ag.rank ? 'selected' : ''}>${r}</option>`).join('')}
+            </select>
+          </div>
         </div>
 
         <div class="grid grid-cols-2 gap-2">
           <div>
             <label class="block text-[10px] font-semibold text-slate-500 mb-0.5">Name</label>
-            <input id="edit-ag-name" type="text" value="${ag.name.replace(/"/g, '&quot;')}" class="w-full border border-slate-200 rounded px-2 py-1 text-xs font-semibold bg-white" />
+            <div class="flex items-center gap-1">
+              <input id="edit-ag-name" type="text" value="${ag.name.replace(/"/g, '&quot;')}" onfocus="this.select()" class="editable-field w-full border border-slate-200 rounded px-2 py-1 text-xs font-semibold bg-white" />
+              ${copyBtnHtml(`document.getElementById('edit-ag-name').value`, 'Copy Name')}
+            </div>
           </div>
           <div>
             <label class="block text-[10px] font-semibold text-slate-500 mb-0.5">AGM (Owner ID)</label>
-            <input id="edit-ag-owner" type="number" value="${ag.ownerId || ''}" class="w-full border border-slate-200 rounded px-2 py-1 text-xs mono bg-white" />
+            <div class="flex items-center gap-1">
+              <input id="edit-ag-owner" type="number" value="${ag.ownerId || ''}" onfocus="this.select()" class="editable-field w-full border border-slate-200 rounded px-2 py-1 text-xs mono bg-white" />
+              ${copyBtnHtml(`document.getElementById('edit-ag-owner').value`, 'Copy AGM ID')}
+            </div>
           </div>
           <div>
             <label class="block text-[10px] font-semibold text-slate-500 mb-0.5">Revenue</label>
-            <input id="edit-ag-incyest" type="number" value="${ag.incomeYest || 0}" class="w-full border border-slate-200 rounded px-2 py-1 text-xs mono bg-white" />
+            <div class="flex items-center gap-1">
+              <input id="edit-ag-incyest" type="number" value="${ag.incomeYest || 0}" onfocus="this.select()" class="editable-field w-full border border-slate-200 rounded px-2 py-1 text-xs mono bg-white" />
+              ${copyBtnHtml(`document.getElementById('edit-ag-incyest').value`, 'Copy Revenue')}
+            </div>
           </div>
           <div>
             <label class="block text-[10px] font-semibold text-slate-500 mb-0.5">Target</label>
-            <input id="edit-ag-target" type="number" value="${ag.target || 0}" class="w-full border border-slate-200 rounded px-2 py-1 text-xs mono bg-white" />
+            <div class="flex items-center gap-1">
+              <input id="edit-ag-target" type="number" value="${ag.target || 0}" onfocus="this.select()" class="editable-field w-full border border-slate-200 rounded px-2 py-1 text-xs mono bg-white" />
+              ${copyBtnHtml(`document.getElementById('edit-ag-target').value`, 'Copy Target')}
+            </div>
           </div>
           <div class="col-span-2">
             <label class="block text-[10px] font-semibold text-slate-500 mb-0.5">Target Progress (%)</label>
-            <input id="edit-ag-prog" type="number" step="0.01" value="${ag.targetProgress || 0}" class="w-full border border-slate-200 rounded px-2 py-1 text-xs mono bg-white" />
+            <div class="flex items-center gap-1">
+              <input id="edit-ag-prog" type="number" step="0.01" value="${ag.targetProgress || 0}" onfocus="this.select()" class="editable-field w-full border border-slate-200 rounded px-2 py-1 text-xs mono bg-white" />
+              ${copyBtnHtml(`document.getElementById('edit-ag-prog').value + '%'`, 'Copy Progress')}
+            </div>
           </div>
         </div>
 
@@ -1326,26 +1414,26 @@ function renderInspector() {
       <div class="border border-slate-200 rounded-xl p-2.5 space-y-2">
         <div class="font-bold text-slate-800 text-[11px]">+ Add Supporter Link</div>
         <div class="flex gap-1.5">
-          <input id="add-supp-id" type="number" placeholder="Supporter ID" class="w-1/2 border border-slate-200 rounded px-2 py-1 text-xs mono" />
-          <input id="add-supp-amt" type="number" placeholder="Coins" class="w-1/2 border border-slate-200 rounded px-2 py-1 text-xs mono" />
+          <input id="add-supp-id" type="number" placeholder="Supporter ID" class="editable-field w-1/2 border border-slate-200 rounded px-2 py-1 text-xs mono" />
+          <input id="add-supp-amt" type="number" placeholder="Coins" class="editable-field w-1/2 border border-slate-200 rounded px-2 py-1 text-xs mono" />
         </div>
         <button onclick="addManualLink(${ag.id})" class="w-full py-1.5 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-[11px] font-semibold">Add Link</button>
       </div>
 
       <div class="space-y-1.5">
-        <div class="font-bold text-slate-800 text-[11px]">Supporters (${edges.length})</div>
+        <div class="font-bold text-slate-800 text-[11px]">Supporters (${edges.length}) &mdash; Editable IDs &amp; Amounts</div>
         <div class="space-y-1.5 max-h-60 overflow-y-auto pr-1">
           ${edges.map(e => {
             const rel = classifyRelation(suppMap.get(e.sourceId) || { id: e.sourceId, homeUnionId: 0 }, ag);
             const dot = rel === 'owner' ? state.colors.agm : rel === 'anchor' ? agColor : state.colors.external;
             return `
-              <div class="flex items-center justify-between gap-1.5 bg-white border border-slate-200 rounded-lg p-2">
-                <div class="flex items-center gap-1.5 min-w-0 flex-1">
-                  <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background:${dot}"></span>
-                  <span class="font-bold text-slate-800 mono cursor-pointer hover:underline truncate" onclick="selectItem({type:'supporter', id:${e.sourceId}})">#${e.sourceId}</span>
-                </div>
-                <input type="number" value="${e[state.metric]}" onchange="editEdgeAmount(${e.sourceId}, ${ag.id}, this.value)" class="w-20 border border-slate-200 rounded px-1.5 py-0.5 text-right mono text-[11px] font-semibold" />
-                <button onclick="removeEdge(${e.sourceId}, ${ag.id})" class="text-slate-400 hover:text-rose-600 px-1">&times;</button>
+              <div class="flex items-center justify-between gap-1 bg-white border border-slate-200 rounded-lg p-1.5">
+                <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background:${dot}"></span>
+                <input type="number" value="${e.sourceId}" onfocus="this.select()" onchange="reassignEdgeSource(${e.sourceId}, ${ag.id}, this.value)" title="Edit Supporter ID" class="editable-field w-24 border border-slate-200 rounded px-1.5 py-0.5 text-slate-800 mono text-[11px] font-bold bg-slate-50/60" />
+                ${copyBtnHtml(`'${e.sourceId}'`, 'Copy Supporter ID')}
+                <input type="number" value="${e[state.metric]}" onfocus="this.select()" onchange="editEdgeAmount(${e.sourceId}, ${ag.id}, this.value)" title="Edit Support Coins" class="editable-field w-20 border border-slate-200 rounded px-1.5 py-0.5 text-right mono text-[11px] font-semibold bg-slate-50/60" />
+                <button onclick="selectItem({type:'supporter', id:${e.sourceId}})" title="Inspect Supporter" class="text-slate-400 hover:text-sky-700 px-1 font-bold text-xs">&nearr;</button>
+                <button onclick="removeEdge(${e.sourceId}, ${ag.id})" title="Remove Link" class="text-slate-400 hover:text-rose-600 px-1">&times;</button>
               </div>`;
           }).join('')}
         </div>
@@ -1367,41 +1455,70 @@ function renderInspector() {
         </div>
       </div>
 
-      <div class="border border-slate-200 rounded-xl p-3 bg-slate-50/70 space-y-2">
-        <div class="text-[10px] font-bold uppercase text-slate-400">Supporter Node</div>
-        <div class="text-base font-extrabold text-slate-900 mono">#${sid}</div>
-        <div class="grid grid-cols-2 gap-2 text-[11px]">
-          <div class="bg-white p-2 rounded-lg border border-slate-200">
-            <div class="text-slate-400">Total Support</div>
-            <div class="font-bold mono">${fmtExact(totalAll)}</div>
+      <div class="border border-slate-200 rounded-xl p-3 bg-slate-50/70 space-y-2.5">
+        <div>
+          <label class="block text-[10px] font-bold uppercase text-slate-400 mb-0.5">Supporter ID (Editable)</label>
+          <div class="flex items-center gap-1.5">
+            <input id="edit-supp-id" type="number" value="${sid}" onfocus="this.select()" onchange="renameSupporterId(${sid}, this.value)" class="editable-field w-full border border-slate-200 rounded px-2.5 py-1 text-base font-extrabold text-slate-900 mono bg-white" />
+            ${copyBtnHtml(`document.getElementById('edit-supp-id').value`, 'Copy Supporter ID')}
           </div>
-          <div class="bg-white p-2 rounded-lg border border-slate-200">
-            <div class="text-slate-400">Source Agency</div>
-            <div class="font-bold mono">${sMeta.homeUnionId ? '#' + sMeta.homeUnionId : 'External'}</div>
+        </div>
+
+        <div class="grid grid-cols-2 gap-2 text-[11px]">
+          <div class="bg-white p-2 rounded-lg border border-slate-200 space-y-1">
+            <div class="flex items-center justify-between">
+              <span class="text-slate-400">Total Support</span>
+              ${copyBtnHtml(`'${Math.round(totalAll)}'`, 'Copy Total Support')}
+            </div>
+            <div class="font-bold mono text-slate-900 text-xs">${fmtExact(totalAll)}</div>
+          </div>
+          <div class="bg-white p-2 rounded-lg border border-slate-200 space-y-1">
+            <div class="flex items-center justify-between">
+              <span class="text-slate-400" title="0 = External, or enter Agency ID to mark as internal anchor">Source Agency</span>
+              ${copyBtnHtml(`document.getElementById('edit-supp-home').value`, 'Copy Source Agency')}
+            </div>
+            <input id="edit-supp-home" type="number" value="${sMeta.homeUnionId || 0}" onfocus="this.select()" onchange="updateSupporterHomeUnion(${sid}, this.value)" placeholder="0 = External" class="editable-field w-full border border-slate-200 rounded px-1.5 py-0.5 text-xs font-bold mono text-slate-900 bg-slate-50/60" />
           </div>
         </div>
       </div>
 
       <div class="space-y-1.5">
-        <div class="font-bold text-slate-800 text-[11px]">Supported Agencies (${edges.length})</div>
+        <div class="font-bold text-slate-800 text-[11px]">Supported Agencies (${edges.length}) &mdash; Editable</div>
         ${edges.map(e => {
           const ag = agencyMap.get(e.targetId);
           const rel = classifyRelation(sMeta, ag);
           const dot = rel === 'owner' ? state.colors.agm : rel === 'anchor' ? getRankColor(ag?.rank) : state.colors.external;
           return `
-            <div class="flex items-center justify-between gap-1.5 bg-white border border-slate-200 rounded-lg p-2">
-              <div>
-                <div class="flex items-center gap-1.5">
-                  <span class="w-2.5 h-2.5 rounded-full" style="background:${dot}"></span>
-                  <span class="font-bold text-slate-800 mono cursor-pointer hover:underline" onclick="selectItem({type:'agency', id:${e.targetId}})">#${e.targetId}</span>
+            <div class="bg-white border border-slate-200 rounded-lg p-2 space-y-1.5">
+              <div class="flex items-center justify-between gap-1">
+                <div class="flex items-center gap-1.5 flex-1 min-w-0">
+                  <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background:${dot}"></span>
+                  <input type="number" value="${e.targetId}" onfocus="this.select()" onchange="reassignEdgeTarget(${sid}, ${e.targetId}, this.value)" title="Edit Target Agency ID" class="editable-field w-24 border border-slate-200 rounded px-1.5 py-0.5 text-slate-900 mono text-xs font-bold bg-slate-50/60" />
+                  ${copyBtnHtml(`'${e.targetId}'`, 'Copy Agency ID')}
+                  ${ag ? `<span class="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 font-semibold">${ag.rank}</span>` : ''}
                 </div>
-                ${ag?.name ? `<div class="text-[10px] text-slate-500 pl-4">${ag.name}</div>` : ''}
-                ${!state.loadedAgencyIds.has(e.targetId) ? `<button onclick="loadSingleAgency(${e.targetId})" class="text-[10px] text-amber-700 font-semibold underline pl-4">+ Load</button>` : ''}
+                <div class="flex items-center gap-0.5">
+                  <button onclick="selectItem({type:'agency', id:${e.targetId}})" title="Inspect Agency" class="text-slate-400 hover:text-sky-700 px-1 font-bold text-xs">&nearr;</button>
+                  <button onclick="removeEdge(${sid}, ${e.targetId})" title="Remove Link" class="text-slate-400 hover:text-rose-600 px-1">&times;</button>
+                </div>
               </div>
-              <input type="number" value="${e[state.metric]}" onchange="editEdgeAmount(${sid}, ${e.targetId}, this.value)" class="w-20 border border-slate-200 rounded px-1.5 py-0.5 text-right mono text-[11px] font-semibold" />
-              <button onclick="removeEdge(${sid}, ${e.targetId})" class="text-slate-400 hover:text-rose-600 px-1">&times;</button>
+              <div class="flex items-center justify-between gap-1.5 pl-4">
+                <span class="text-[10px] text-slate-500 truncate flex-1">${ag?.name || 'Agency #' + e.targetId}</span>
+                <input type="number" value="${e[state.metric]}" onfocus="this.select()" onchange="editEdgeAmount(${sid}, ${e.targetId}, this.value)" title="Edit Support Amount" class="editable-field w-24 border border-slate-200 rounded px-1.5 py-0.5 text-right mono text-xs font-bold bg-slate-50/60" />
+                ${copyBtnHtml(`'${e[state.metric]}'`, 'Copy Amount')}
+              </div>
+              ${!state.loadedAgencyIds.has(e.targetId) ? `<div class="pl-4"><button onclick="loadSingleAgency(${e.targetId})" class="text-[10px] text-amber-700 font-semibold underline">+ Load Agency onto graph</button></div>` : ''}
             </div>`;
         }).join('')}
+      </div>
+
+      <div class="border border-slate-200 rounded-xl p-2.5 space-y-2">
+        <div class="font-bold text-slate-800 text-[11px]">+ Link to Another Agency</div>
+        <div class="flex gap-1.5">
+          <input id="add-target-ag-id" type="number" placeholder="Agency ID" class="editable-field w-1/2 border border-slate-200 rounded px-2 py-1 text-xs mono" />
+          <input id="add-target-ag-amt" type="number" placeholder="Coins" class="editable-field w-1/2 border border-slate-200 rounded px-2 py-1 text-xs mono" />
+        </div>
+        <button onclick="addManualLinkFromSupporter(${sid})" class="w-full py-1.5 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-[11px] font-semibold">Add Agency Link</button>
       </div>`;
   } else if (state.selected.type === 'edge') {
     const [sid, tid] = state.selected.id.split('->').map(Number);
@@ -1412,10 +1529,30 @@ function renderInspector() {
         <button onclick="selectItem(null)" class="text-[11px] font-semibold text-slate-500 hover:text-slate-900">&larr; Back</button>
         <button onclick="removeEdge(${sid}, ${tid})" class="text-[11px] font-semibold text-rose-600 bg-rose-50 px-2 py-0.5 rounded">Delete Link</button>
       </div>
-      <div class="border border-slate-200 rounded-xl p-3 bg-slate-50/70 space-y-2">
-        <div class="text-xs font-semibold">ID <span class="mono">#${sid}</span> &rarr; Agency <span class="mono">#${tid}</span></div>
-        <input type="number" value="${edge[state.metric]}" onchange="editEdgeAmount(${sid}, ${tid}, this.value)" class="w-full border border-slate-300 rounded-lg px-2.5 py-1.5 mono font-bold bg-white" />
-        <div class="text-[11px] text-slate-500">Txns: <strong>${edge.txns}</strong> &bull; Hosts: <strong>${edge.hosts}</strong></div>
+      <div class="border border-slate-200 rounded-xl p-3 bg-slate-50/70 space-y-2.5">
+        <div class="text-[10px] font-bold uppercase text-slate-400">Support Link (Editable)</div>
+        <div>
+          <label class="block text-[10px] font-semibold text-slate-500 mb-0.5">From Supporter ID</label>
+          <div class="flex items-center gap-1">
+            <input id="edge-src-id" type="number" value="${sid}" onfocus="this.select()" onchange="reassignEdgeSource(${sid}, ${tid}, this.value)" class="editable-field w-full border border-slate-200 rounded px-2 py-1 text-xs mono font-bold bg-white" />
+            ${copyBtnHtml(`document.getElementById('edge-src-id').value`, 'Copy Supporter ID')}
+          </div>
+        </div>
+        <div>
+          <label class="block text-[10px] font-semibold text-slate-500 mb-0.5">To Agency ID</label>
+          <div class="flex items-center gap-1">
+            <input id="edge-tgt-id" type="number" value="${tid}" onfocus="this.select()" onchange="reassignEdgeTarget(${sid}, ${tid}, this.value)" class="editable-field w-full border border-slate-200 rounded px-2 py-1 text-xs mono font-bold bg-white" />
+            ${copyBtnHtml(`document.getElementById('edge-tgt-id').value`, 'Copy Agency ID')}
+          </div>
+        </div>
+        <div>
+          <label class="block text-[10px] font-semibold text-slate-500 mb-0.5">Support Coins</label>
+          <div class="flex items-center gap-1">
+            <input id="edge-amt-val" type="number" value="${edge[state.metric]}" onfocus="this.select()" onchange="editEdgeAmount(${sid}, ${tid}, this.value)" class="editable-field w-full border border-slate-200 rounded px-2 py-1 text-xs mono font-bold bg-white" />
+            ${copyBtnHtml(`document.getElementById('edge-amt-val').value`, 'Copy Coins')}
+          </div>
+        </div>
+        <div class="text-[11px] text-slate-500 pt-1">Txns: <strong>${edge.txns}</strong> &bull; Hosts: <strong>${edge.hosts}</strong></div>
       </div>`;
   }
 }
@@ -1439,22 +1576,32 @@ function renderRosterTable() {
     const barW = Math.min(100, Math.max(0, a.targetProgress || 0));
     return `
       <tr class="hover:bg-slate-50/90">
-        <td class="py-2 px-3 mono font-bold">${a.id}</td>
-        <td class="py-2 px-3"><input type="text" value="${a.name.replace(/"/g, '&quot;')}" onchange="inlineRosterEdit(${a.id}, 'name', this.value)" class="border border-transparent hover:border-slate-200 rounded px-1.5 py-0.5 text-xs font-semibold bg-transparent focus:bg-white w-36" /></td>
+        <td class="py-2 px-3">
+          <div class="flex items-center gap-1">
+            <input type="number" value="${a.id}" onfocus="this.select()" onchange="renameAgencyId(${a.id}, this.value)" class="editable-field border border-transparent rounded px-1.5 py-0.5 text-xs mono font-bold bg-transparent focus:bg-white w-24" />
+            ${copyBtnHtml(`'${a.id}'`, 'Copy ID')}
+          </div>
+        </td>
+        <td class="py-2 px-3"><input type="text" value="${a.name.replace(/"/g, '&quot;')}" onfocus="this.select()" onchange="inlineRosterEdit(${a.id}, 'name', this.value)" class="editable-field border border-transparent rounded px-1.5 py-0.5 text-xs font-semibold bg-transparent focus:bg-white w-36" /></td>
         <td class="py-2 px-3">
           <select onchange="inlineRosterEdit(${a.id}, 'rank', this.value)" class="rounded px-1.5 py-0.5 text-[11px] font-bold border border-slate-200 bg-white" style="color:${getRankColor(a.rank)}">
             ${RANK_ORDER.map(r => `<option value="${r}" ${r === a.rank ? 'selected' : ''}>${r}</option>`).join('')}
           </select>
         </td>
-        <td class="py-2 px-3 text-right"><input type="number" value="${a.incomeYest}" onchange="inlineRosterEdit(${a.id}, 'incomeYest', this.value)" class="border border-transparent hover:border-slate-200 rounded px-1.5 py-0.5 text-xs mono font-semibold text-right bg-transparent focus:bg-white w-28" /></td>
-        <td class="py-2 px-3 text-right"><input type="number" value="${a.target}" onchange="inlineRosterEdit(${a.id}, 'target', this.value)" class="border border-transparent hover:border-slate-200 rounded px-1.5 py-0.5 text-xs mono text-right bg-transparent focus:bg-white w-28" /></td>
+        <td class="py-2 px-3 text-right"><input type="number" value="${a.incomeYest}" onfocus="this.select()" onchange="inlineRosterEdit(${a.id}, 'incomeYest', this.value)" class="editable-field border border-transparent rounded px-1.5 py-0.5 text-xs mono font-semibold text-right bg-transparent focus:bg-white w-28" /></td>
+        <td class="py-2 px-3 text-right"><input type="number" value="${a.target}" onfocus="this.select()" onchange="inlineRosterEdit(${a.id}, 'target', this.value)" class="editable-field border border-transparent rounded px-1.5 py-0.5 text-xs mono text-right bg-transparent focus:bg-white w-28" /></td>
         <td class="py-2 px-3">
           <div class="flex items-center gap-2">
             <div class="w-16 h-1.5 bg-slate-200 rounded-full overflow-hidden"><div class="h-full ${progressColor(a.targetProgress)}" style="width:${barW}%"></div></div>
-            <input type="number" step="0.01" value="${a.targetProgress}" onchange="inlineRosterEdit(${a.id}, 'targetProgress', this.value)" class="border border-transparent hover:border-slate-200 rounded px-1 py-0.5 text-xs mono font-semibold bg-transparent focus:bg-white w-16" />%
+            <input type="number" step="0.01" value="${a.targetProgress}" onfocus="this.select()" onchange="inlineRosterEdit(${a.id}, 'targetProgress', this.value)" class="editable-field border border-transparent rounded px-1 py-0.5 text-xs mono font-semibold bg-transparent focus:bg-white w-16" />%
           </div>
         </td>
-        <td class="py-2 px-3"><input type="number" value="${a.ownerId || ''}" onchange="inlineRosterEdit(${a.id}, 'ownerId', this.value)" class="border border-transparent hover:border-slate-200 rounded px-1.5 py-0.5 text-xs mono font-semibold bg-transparent focus:bg-white w-28" /></td>
+        <td class="py-2 px-3">
+          <div class="flex items-center gap-1">
+            <input type="number" value="${a.ownerId || ''}" onfocus="this.select()" onchange="inlineRosterEdit(${a.id}, 'ownerId', this.value)" class="editable-field border border-transparent rounded px-1.5 py-0.5 text-xs mono font-semibold bg-transparent focus:bg-white w-24" />
+            ${a.ownerId ? copyBtnHtml(`'${a.ownerId}'`, 'Copy Owner ID') : ''}
+          </div>
+        </td>
         <td class="py-2 px-3 text-center">
           <button onclick="focusAgencyFromRoster(${a.id})" class="px-2 py-1 rounded text-[11px] font-semibold ${isLoaded ? 'bg-indigo-50 text-indigo-700' : 'bg-slate-900 text-white'}">${isLoaded ? 'Focus' : '+ Load'}</button>
         </td>
@@ -1463,10 +1610,153 @@ function renderRosterTable() {
 }
 
 // ============================================================================
-// 8. MUTATION & SYNC HANDLERS
+// 8. MUTATION, ID RENAMING & SYNC HANDLERS
 // ============================================================================
 window.unpinNode = (uid) => { delete state.pinnedPositions[uid]; saveStorage(KEYS.PINS, state.pinnedPositions); refreshUI(false); };
 window.unpinAllNodes = () => { state.pinnedPositions = {}; state.customAnchors = {}; saveStorage(KEYS.PINS, state.pinnedPositions); refreshUI(false); };
+
+window.renameAgencyId = (oldId, newVal) => {
+  const newId = Number(String(newVal).trim());
+  if (!newId || newId <= 0 || newId === oldId) return;
+  const ag = state.data.agencies.find(a => a.id === oldId);
+  if (!ag) return;
+
+  if (state.data.agencies.some(a => a.id === newId)) {
+    alert(`Agency ID #${newId} already exists.`);
+    return refreshUI(false);
+  }
+
+  ag.id = newId;
+  if (state.loadedAgencyIds.has(oldId)) {
+    state.loadedAgencyIds.delete(oldId);
+    state.loadedAgencyIds.add(newId);
+  }
+  state.data.edges.forEach(e => { if (e.targetId === oldId) e.targetId = newId; });
+  state.data.supporters.forEach(s => { if (s.homeUnionId === oldId) s.homeUnionId = newId; });
+
+  if (state.pinnedPositions[`A_${oldId}`]) {
+    state.pinnedPositions[`A_${newId}`] = state.pinnedPositions[`A_${oldId}`];
+    delete state.pinnedPositions[`A_${oldId}`];
+    saveStorage(KEYS.PINS, state.pinnedPositions);
+  }
+  if (state.selected?.type === 'agency' && state.selected.id === oldId) {
+    state.selected.id = newId;
+  }
+  saveStorage(KEYS.DATA, serializeData(state.data));
+  refreshUI(false);
+};
+
+window.renameSupporterId = (oldId, newVal) => {
+  const newId = Number(String(newVal).trim());
+  if (!newId || newId <= 0 || newId === oldId) return;
+
+  const oldSupp = state.data.supporters.find(s => s.id === oldId);
+  const existingTargetSupp = state.data.supporters.find(s => s.id === newId);
+  if (!existingTargetSupp) {
+    if (oldSupp) oldSupp.id = newId;
+    else state.data.supporters.push({ id: newId, homeUnionId: 0 });
+  } else {
+    state.data.supporters = state.data.supporters.filter(s => s.id !== oldId);
+  }
+
+  const rebuiltEdges = [];
+  for (const e of state.data.edges) {
+    if (e.sourceId === oldId) {
+      const dup = rebuiltEdges.find(x => x.sourceId === newId && x.targetId === e.targetId) ||
+                  state.data.edges.find(x => x.sourceId === newId && x.targetId === e.targetId);
+      if (dup && dup !== e) {
+        dup.gross += e.gross;
+        dup.ext += e.ext;
+        dup.noself += e.noself;
+        dup.txns += e.txns;
+      } else {
+        e.sourceId = newId;
+        rebuiltEdges.push(e);
+      }
+    } else {
+      rebuiltEdges.push(e);
+    }
+  }
+  state.data.edges = rebuiltEdges;
+
+  if (state.pinnedPositions[`S_${oldId}`]) {
+    state.pinnedPositions[`S_${newId}`] = state.pinnedPositions[`S_${oldId}`];
+    delete state.pinnedPositions[`S_${oldId}`];
+    saveStorage(KEYS.PINS, state.pinnedPositions);
+  }
+  if (state.selected?.type === 'supporter' && state.selected.id === oldId) {
+    state.selected.id = newId;
+  }
+  saveStorage(KEYS.DATA, serializeData(state.data));
+  refreshUI(false);
+};
+
+window.updateSupporterHomeUnion = (sid, newHomeVal) => {
+  const homeId = Math.max(0, Number(String(newHomeVal).trim()) || 0);
+  let sMeta = state.data.supporters.find(s => s.id === sid);
+  if (!sMeta) {
+    sMeta = { id: sid, homeUnionId: homeId };
+    state.data.supporters.push(sMeta);
+  } else {
+    sMeta.homeUnionId = homeId;
+  }
+  saveStorage(KEYS.DATA, serializeData(state.data));
+  refreshUI(false);
+};
+
+window.reassignEdgeSource = (oldSid, tid, newSidVal) => {
+  const newSid = Number(String(newSidVal).trim());
+  if (!newSid || newSid <= 0 || newSid === oldSid) return;
+  const edge = state.data.edges.find(e => e.sourceId === oldSid && e.targetId === tid);
+  if (!edge) return;
+
+  if (!state.data.supporters.some(s => s.id === newSid)) {
+    state.data.supporters.push({ id: newSid, homeUnionId: 0 });
+  }
+  const existing = state.data.edges.find(e => e.sourceId === newSid && e.targetId === tid);
+  if (existing) {
+    existing.gross += edge.gross;
+    existing.ext += edge.ext;
+    existing.noself += edge.noself;
+    existing.txns += edge.txns;
+    state.data.edges = state.data.edges.filter(e => e !== edge);
+  } else {
+    edge.sourceId = newSid;
+  }
+  if (state.selected?.type === 'edge' && state.selected.id === `${oldSid}->${tid}`) {
+    state.selected.id = `${newSid}->${tid}`;
+  }
+  saveStorage(KEYS.DATA, serializeData(state.data));
+  refreshUI(false);
+};
+
+window.reassignEdgeTarget = (sid, oldTid, newTidVal) => {
+  const newTid = Number(String(newTidVal).trim());
+  if (!newTid || newTid <= 0 || newTid === oldTid) return;
+  const edge = state.data.edges.find(e => e.sourceId === sid && e.targetId === oldTid);
+  if (!edge) return;
+
+  if (!state.data.agencies.some(a => a.id === newTid)) {
+    state.data.agencies.push({ id: newTid, rank: 'Baby', name: `Agency ${newTid}`, gross: 0, ext: 0, noself: 0, txns: 0, supps: 0, hosts: 0, ownerId: 0, incomeYest: 0, targetProgress: 0, target: 500000 });
+  }
+  state.loadedAgencyIds.add(newTid);
+
+  const existing = state.data.edges.find(e => e.sourceId === sid && e.targetId === newTid);
+  if (existing) {
+    existing.gross += edge.gross;
+    existing.ext += edge.ext;
+    existing.noself += edge.noself;
+    existing.txns += edge.txns;
+    state.data.edges = state.data.edges.filter(e => e !== edge);
+  } else {
+    edge.targetId = newTid;
+  }
+  if (state.selected?.type === 'edge' && state.selected.id === `${sid}->${oldTid}`) {
+    state.selected.id = `${sid}->${newTid}`;
+  }
+  saveStorage(KEYS.DATA, serializeData(state.data));
+  refreshUI(false);
+};
 
 window.saveAgencyRosterFields = (id) => {
   const ag = state.data.agencies.find(a => a.id === id);
@@ -1525,6 +1815,25 @@ window.addManualLink = (tid) => {
   if (!sid || amt <= 0) return;
   if (!state.data.supporters.some(s => s.id === sid)) state.data.supporters.push({ id: sid, homeUnionId: 0 });
   state.removedSupporters.delete(sid);
+  state.removedEdges.delete(`${sid}->${tid}`);
+  const edge = state.data.edges.find(e => e.sourceId === sid && e.targetId === tid);
+  if (edge) { edge.gross += amt; edge.ext += amt; edge.noself += amt; edge.txns += 1; }
+  else state.data.edges.push({ sourceId: sid, targetId: tid, gross: amt, ext: amt, noself: amt, txns: 1, hosts: 1 });
+  const ag = state.data.agencies.find(a => a.id === tid);
+  if (ag) { ag.gross += amt; ag.ext += amt; ag.noself += amt; }
+  saveStorage(KEYS.DATA, serializeData(state.data));
+  refreshUI(false);
+};
+
+window.addManualLinkFromSupporter = (sid) => {
+  const tid = Number(document.getElementById('add-target-ag-id').value);
+  const amt = Number(document.getElementById('add-target-ag-amt').value);
+  if (!tid || amt <= 0) return;
+  if (!state.data.agencies.some(a => a.id === tid)) {
+    state.data.agencies.push({ id: tid, rank: 'Baby', name: `Agency ${tid}`, gross: 0, ext: 0, noself: 0, txns: 0, supps: 0, hosts: 0, ownerId: 0, incomeYest: 0, targetProgress: 0, target: 500000 });
+  }
+  state.loadedAgencyIds.add(tid);
+  state.removedAgencies.delete(tid);
   state.removedEdges.delete(`${sid}->${tid}`);
   const edge = state.data.edges.find(e => e.sourceId === sid && e.targetId === tid);
   if (edge) { edge.gross += amt; edge.ext += amt; edge.noself += amt; edge.txns += 1; }
@@ -1741,7 +2050,6 @@ document.getElementById('chk-bridges-only').onchange = e => { state.bridgesOnly 
 document.getElementById('chk-highlight-internal').onchange = e => { state.highlightInternal = e.target.checked; refreshUI(false); };
 document.getElementById('search-input').oninput = e => { state.searchQuery = e.target.value; renderGraph(false); };
 
-// Color customizer controls
 document.getElementById('btn-toggle-colors').onclick = () => toggleColorPanel();
 document.getElementById('btn-close-colors').onclick = () => toggleColorPanel(false);
 document.getElementById('btn-done-colors').onclick = () => toggleColorPanel(false);
@@ -1770,7 +2078,6 @@ document.getElementById('btn-reheat').onclick = () => { prevNodeCoords.clear(); 
 document.getElementById('btn-restore-all').onclick = () => { state.removedAgencies.clear(); state.removedSupporters.clear(); state.removedEdges.clear(); refreshUI(false); };
 svg.on('click', () => { if (state.selected) selectItem(null); });
 
-// Roster modal
 document.getElementById('btn-open-roster').onclick = () => { document.getElementById('roster-modal').classList.remove('hidden'); renderRosterTable(); };
 document.getElementById('btn-close-roster').onclick = () => document.getElementById('roster-modal').classList.add('hidden');
 document.getElementById('roster-search').oninput = e => { state.rosterSearch = e.target.value; renderRosterTable(); };
@@ -1783,13 +2090,11 @@ document.querySelectorAll('#roster-modal th[data-sort]').forEach(th => th.onclic
 document.getElementById('btn-export-roster-csv').onclick = () => {
   const lines = ['agency id,name,level in Nov,income until yest,target,target progress,agency owner id', ...state.data.agencies.map(a => `${a.id},"${a.name.replace(/"/g, '""')}",${a.rank},${a.incomeYest},${a.target},${Number(a.targetProgress).toFixed(2)}%,${a.ownerId || ''}`)];
   const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob(['﻿' + lines.join('
-')], { type: 'text/csv;charset=utf-8;' }));
+  a.href = URL.createObjectURL(new Blob(['\uFEFF' + lines.join('\n')], { type: 'text/csv;charset=utf-8;' }));
   a.download = 'agency_roster_nov.csv';
   a.click();
 };
 
-// Sync modal
 document.getElementById('btn-open-sync').onclick = () => {
   document.getElementById('sync-modal').classList.remove('hidden');
   const cfg = JSON.parse(localStorage.getItem(KEYS.SYNC) || '{}');
@@ -1806,9 +2111,8 @@ document.querySelectorAll('.sync-tab-btn').forEach(btn => btn.onclick = () => {
   ['gsheet', 'upload', 'manual'].forEach(t => document.getElementById(`tab-${t}`).classList.toggle('hidden', btn.dataset.tab !== t));
 });
 document.getElementById('btn-copy-template').onclick = () => {
-  const lines = ['agency id	name	level in Nov	income until yest	target progress	agency owner id', ...state.data.agencies.map(a => `${a.id}	${a.name}	${a.rank}	${a.incomeYest}	${Number(a.targetProgress).toFixed(2)}%	${a.ownerId || ''}`)];
-  navigator.clipboard.writeText(lines.join('
-'));
+  const lines = ['agency id\tname\tlevel in Nov\tincome until yest\ttarget progress\tagency owner id', ...state.data.agencies.map(a => `${a.id}\t${a.name}\t${a.rank}\t${a.incomeYest}\t${Number(a.targetProgress).toFixed(2)}%\t${a.ownerId || ''}`)];
+  navigator.clipboard.writeText(lines.join('\n'));
   document.getElementById('gsheet-sync-msg').textContent = 'Copied 6-column Roster table!';
 };
 document.getElementById('btn-run-gsheet-sync').onclick = () => {
@@ -1874,4 +2178,4 @@ if (autoCfg.autoSync && (autoCfg.agUrl || autoCfg.giftUrl || autoCfg.appScriptUr
 </script>
 </body>
 </html>
-Structuring updated node color configurations
+Inspecting graph node properties and manual editor settings
