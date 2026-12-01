@@ -117,7 +117,7 @@
         <div>
           <div class="flex items-center gap-2">
             <h1 class="text-sm font-bold text-slate-900 tracking-tight">Agency Gifting &amp; Supporter Network</h1>
-            <span id="sync-status-badge" class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 border border-slate-200">v10 · Embedded Snapshot</span>
+            <span id="sync-status-badge" class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 border border-slate-200">v11 · Embedded Snapshot</span>
           </div>
           <p class="text-[11px] text-slate-500">
             Loaded: <span id="stat-agencies" class="font-semibold text-slate-800">1/35</span> Agencies &bull;
@@ -296,7 +296,8 @@
               <li><strong>Copy / Edit Any ID:</strong> Click any bubble or line to edit its IDs, source agency, owner ID, or coin values—or <strong>Right-Click</strong> any bubble to copy its ID directly.</li>
               <li><strong>Default Hull Order:</strong> Clockwise from biggest to smallest—<strong>External</strong> group, gap, <strong>Internal Anchor</strong> group, gap, then <strong>AGM</strong>.</li>
               <li><strong>Move Whole Hull:</strong> Drag any shaded Rank area or its top pill badge to move the entire cluster together.</li>
-              <li><strong>Pin / Release Node:</strong> Drag any bubble to pin it in place; double-click to release.</li>
+              <li><strong>Double-Click Bubble:</strong> Selects the agency bubble + all its connected nodes so you can drag them together (double-click again to deselect that group).</li>
+              <li><strong>Pin / Release Node:</strong> Drag any bubble or node to pin it; double-click a pinned supporter node to release.</li>
             </ul>
           </div>
 
@@ -457,10 +458,10 @@ const DEFAULT_COLORS = {
 
 const BRIDGE_STEPS = [0, 500, 1000, 2500, 5000, 10000, 50000];
 const KEYS = {
-  DATA: 'agency_net_repo_v10',
-  SYNC: 'agency_net_sync_v10',
-  PINS: 'agency_net_pins_v10',
-  COLORS: 'agency_net_colors_v10'
+  DATA: 'agency_net_repo_v11',
+  SYNC: 'agency_net_sync_v11',
+  PINS: 'agency_net_pins_v11',
+  COLORS: 'agency_net_colors_v11'
 };
 
 const state = {
@@ -1113,6 +1114,25 @@ function renderGraph(fitAfter = false) {
     })
     .on('dblclick', (ev, d) => {
       ev.stopPropagation();
+      if (d.nodeType === 'agency') {
+        const nextSet = new Set(state.multiSelectedUids);
+        const alreadyFullGroup = nextSet.has(d.uid) &&
+          currentSupporterNodes.filter(s => s.edges.some(e => e.targetId === d.id)).every(s => nextSet.has(s.uid));
+        if (alreadyFullGroup) {
+          nextSet.delete(d.uid);
+          currentSupporterNodes.forEach(s => {
+            if (s.edges.some(e => e.targetId === d.id)) nextSet.delete(s.uid);
+          });
+        } else {
+          nextSet.add(d.uid);
+          currentSupporterNodes.forEach(s => {
+            if (s.edges.some(e => e.targetId === d.id)) nextSet.add(s.uid);
+          });
+        }
+        state.multiSelectedUids = nextSet;
+        syncMultiSelectVisuals();
+        return;
+      }
       if (state.pinnedPositions[d.uid]) {
         delete state.pinnedPositions[d.uid];
         d.fx = d.fy = null;
@@ -2538,4 +2558,4 @@ if (autoCfg.autoSync && (autoCfg.agUrl || autoCfg.giftUrl || autoCfg.appScriptUr
 </script>
 </body>
 </html>
-Processed and analyzed in code
+Analyzing
